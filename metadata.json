@@ -1,0 +1,6 @@
+{
+  "name": "خيمتنا – KHEIMTNA",
+  "description": "منصة عربية متكاملة للدردشة المباشرة والغرف والراديو المتزامن والمتجر والأوسمة والمستويات والمسابقات — خيمتنا.. جمعتنا أحلى.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
