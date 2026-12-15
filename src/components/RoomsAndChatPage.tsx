@@ -7,7 +7,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
-  Coins,
   CornerUpRight,
   Crown,
   Edit3,
@@ -64,6 +63,15 @@ import {
   RoomBackdrop,
   getRoomCategoryStyle,
 } from './RoomCountryArtworks';
+import {
+  ChatBoxBackdrop,
+  DEFAULT_CHAT_BG_COLOR,
+  DEFAULT_CHAT_BG_IMAGE,
+  DEFAULT_CHAT_BG_OPACITY,
+  isLightBackgroundHex,
+  sanitizeReadableColorOnChatSurface,
+} from './ChatBoxBackdrop';
+import { KheimtnaCoinIcon } from './KheimtnaCoinIcon';
 import type {
   ChatFrameItem,
   ChatMessage,
@@ -1819,15 +1827,31 @@ export function ChatPage() {
           </div>
         )}
 
-        {/* Compact Messages Feed with Room Country Backdrop */}
-        <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
-          <RoomBackdrop
-            room={roomInfo}
-            mode="chat"
-            globalEnabled={siteSettings.room_backgrounds_enabled !== 'false'}
-            opacityPercent={Number(siteSettings.room_background_opacity || 28)}
-          />
-          <div className="relative z-10 flex-1 min-h-0 overflow-y-auto px-2 py-2 sm:p-3 flex flex-col gap-1.5 sm:gap-2 overscroll-contain">
+        {/* Compact Messages Feed with Configurable White/Custom Background & Transparent Tent Overlay */}
+        {(() => {
+          const pubBgEnabled = siteSettings.public_chat_bg_enabled !== 'false';
+          const pubBgColor = siteSettings.public_chat_bg_color || DEFAULT_CHAT_BG_COLOR;
+          const pubBgImage = siteSettings.public_chat_bg_image ?? DEFAULT_CHAT_BG_IMAGE;
+          const pubBgOpacity = Number(siteSettings.public_chat_bg_opacity ?? DEFAULT_CHAT_BG_OPACITY);
+          const isLightPublic = isLightBackgroundHex(pubBgColor);
+
+          return (
+            <div className={`relative flex-1 min-h-0 flex flex-col overflow-hidden ${isLightPublic ? 'chat-surface-light' : ''}`}>
+              <ChatBoxBackdrop
+                bgColor={pubBgColor}
+                bgImage={pubBgImage}
+                opacityPercent={pubBgOpacity}
+                enabled={pubBgEnabled}
+              />
+              {!pubBgEnabled && (
+                <RoomBackdrop
+                  room={roomInfo}
+                  mode="chat"
+                  globalEnabled={siteSettings.room_backgrounds_enabled !== 'false'}
+                  opacityPercent={Number(siteSettings.room_background_opacity || 28)}
+                />
+              )}
+              <div className="relative z-10 flex-1 min-h-0 overflow-y-auto px-2 py-2 sm:p-3 flex flex-col gap-1.5 sm:gap-2 overscroll-contain">
           {messages.map((m) => {
             if (m.message_type === 'gift') {
               let meta: {
@@ -1849,7 +1873,11 @@ export function ChatPage() {
               return (
                 <div
                   key={m.id}
-                  className="mx-auto w-full max-w-md rounded-2xl p-3 bg-gradient-to-l from-[#2A1D0E] via-[#1B130B] to-[#120D08] border border-[#D4AF37]/60 shadow-lg shadow-[#D4AF37]/10 flex items-center gap-3"
+                  className={`mx-auto w-full max-w-md rounded-2xl p-3 border shadow-lg flex items-center gap-3 ${
+                    isLightPublic
+                      ? 'bg-gradient-to-l from-[#FFF8E6] via-[#FFFDF7] to-[#FAF2DC] border-[#D4AF37]/65 text-[#1E1812]'
+                      : 'bg-gradient-to-l from-[#2A1D0E] via-[#1B130B] to-[#120D08] border-[#D4AF37]/60 shadow-[#D4AF37]/10'
+                  }`}
                 >
                   <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#D4AF37]/30 to-[#B87333]/20 border border-[#D4AF37]/50 flex items-center justify-center text-3xl shrink-0">
                     {meta?.icon || '🎁'}
@@ -1858,22 +1886,22 @@ export function ChatPage() {
                     {meta ? (
                       <>
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs sm:text-sm font-bold text-[#FDE047] truncate">
+                          <span className={`text-xs sm:text-sm font-bold truncate ${isLightPublic ? 'text-[#8B5E00]' : 'text-[#FDE047]'}`}>
                             {meta.name}
                           </span>
-                          <span className="px-2 py-0.5 rounded-md bg-[#D4AF37]/20 border border-[#D4AF37]/40 text-[10px] font-bold text-[#D4AF37] font-mono-nums shrink-0">
-                            {meta.price} عملة
+                          <span className={`px-2 py-0.5 rounded-md bg-[#D4AF37]/20 border border-[#D4AF37]/45 text-[10px] font-bold font-mono-nums shrink-0 inline-flex items-center gap-1 ${isLightPublic ? 'text-[#785206]' : 'text-[#D4AF37]'}`}>
+                            <KheimtnaCoinIcon className="w-3 h-3" /> {meta.price} عملة
                           </span>
                         </div>
-                        <p className="text-[11px] text-[#F5EFE6] mt-0.5 truncate">
+                        <p className={`text-[11px] mt-0.5 truncate ${isLightPublic ? 'text-[#2E2318]' : 'text-[#F5EFE6]'}`}>
                           أهدى <strong>{meta.senderName}</strong> ← إلى <strong>{meta.receiverName}</strong>
                         </p>
-                        <p className="text-[10px] text-emerald-300 font-mono-nums mt-0.5">
+                        <p className={`text-[10px] font-mono-nums mt-0.5 ${isLightPublic ? 'text-emerald-700 font-bold' : 'text-emerald-300'}`}>
                           حصة المستقبل: +{meta.receiverShare} عملة · {meta.rarity}
                         </p>
                       </>
                     ) : (
-                      <p className="text-xs text-[#F5EFE6]">{m.content}</p>
+                      <p className={`text-xs ${isLightPublic ? 'text-[#1E1812]' : 'text-[#F5EFE6]'}`}>{m.content}</p>
                     )}
                   </div>
                 </div>
@@ -1922,9 +1950,13 @@ export function ChatPage() {
                 return (
                   <div
                     key={m.id}
-                    className="mx-auto px-3.5 py-1.5 rounded-xl bg-rose-950/40 border border-rose-400/40 text-[11px] font-semibold text-rose-100 text-center flex items-center gap-1.5"
+                    className={`mx-auto px-3.5 py-1.5 rounded-xl border text-[11px] font-semibold text-center flex items-center gap-1.5 ${
+                      isLightPublic
+                        ? 'bg-rose-50/95 border-rose-400/55 text-rose-800'
+                        : 'bg-rose-950/40 border-rose-400/40 text-rose-100'
+                    }`}
                   >
-                    <Shield className="w-3.5 h-3.5 text-rose-300 shrink-0" />
+                    <Shield className={`w-3.5 h-3.5 shrink-0 ${isLightPublic ? 'text-rose-600' : 'text-rose-300'}`} />
                     <span>{m.content}</span>
                   </div>
                 );
@@ -1933,7 +1965,11 @@ export function ChatPage() {
                 return (
                   <div
                     key={m.id}
-                    className="mx-auto px-3 py-1 rounded-lg bg-emerald-500/10 border border-emerald-400/30 text-[11px] text-emerald-200 text-center"
+                    className={`mx-auto px-3 py-1 rounded-lg border text-[11px] text-center ${
+                      isLightPublic
+                        ? 'bg-emerald-50/95 border-emerald-500/40 text-emerald-800 font-semibold'
+                        : 'bg-emerald-500/10 border-emerald-400/30 text-emerald-200'
+                    }`}
                   >
                     {m.content}
                   </div>
@@ -1943,14 +1979,25 @@ export function ChatPage() {
                 return (
                   <div
                     key={m.id}
-                    className="mx-auto px-3 py-1 rounded-lg bg-white/5 border border-white/15 text-[11px] text-[#D9C3A3] text-center"
+                    className={`mx-auto px-3 py-1 rounded-lg border text-[11px] text-center ${
+                      isLightPublic
+                        ? 'bg-stone-100/95 border-stone-300 text-stone-700 font-medium'
+                        : 'bg-white/5 border-white/15 text-[#D9C3A3]'
+                    }`}
                   >
                     {m.content}
                   </div>
                 );
               }
               return (
-                <div key={m.id} className="mx-auto px-3 py-1 rounded-lg bg-[#D4AF37]/10 border border-[#D4AF37]/25 text-[11px] text-[#F5EFE6] text-center">
+                <div
+                  key={m.id}
+                  className={`mx-auto px-3 py-1 rounded-lg border text-[11px] text-center ${
+                    isLightPublic
+                      ? 'bg-amber-50/95 border-[#D4AF37]/45 text-[#4A3508] font-semibold'
+                      : 'bg-[#D4AF37]/10 border-[#D4AF37]/25 text-[#F5EFE6]'
+                  }`}
+                >
                   {m.content}
                 </div>
               );
@@ -1961,24 +2008,51 @@ export function ChatPage() {
             const canDelete = isMine || myRoomPerms.includes('room.delete_messages') || user.permissions.includes('messages.delete');
             const canPin = myRoomPerms.includes('room.pin_messages') || user.permissions.includes('messages.pin') || user.is_site_owner === 1 || roomInfo?.owner_id === user.id;
 
+            const perks = Array.isArray(m.sender_chat_perks) ? m.sender_chat_perks : [];
+            const hasSheen = perks.includes('vip_bubble_sheen');
+            const hasGlow = perks.includes('golden_name_glow');
+            const hasCrown = perks.includes('crown_chat_emblem');
+            const hasFlair = perks.includes('custom_chat_flair');
+            const hasWelcomePerk = perks.includes('welcome_highlight');
+
             const customFrameOrEffect = [m.effect_css || '', m.frame_css || ''].filter(Boolean).join(' ').trim();
             const bubbleLook = customFrameOrEffect
-              ? customFrameOrEffect
-              : m.has_diamond_frame === 1
-              ? 'bg-[#171B2A]/90 border border-blue-500/60 shadow-[0_0_10px_rgba(37,99,235,0.25)] text-slate-100'
-              : m.is_site_owner === 1
-              ? 'bg-[#1F1A10] border border-[#D4AF37]/50 text-[#F8FAFC]'
-              : isMine
-              ? 'bg-[#1A140F] border border-[#D4AF37]/30'
-              : 'bg-[#14100C] border border-white/10';
+              ? `${customFrameOrEffect} ${hasSheen ? 'perk-bubble-sheen' : ''}`
+              : isLightPublic
+              ? `${hasSheen ? 'perk-bubble-sheen ' : ''}${
+                  m.has_diamond_frame === 1
+                    ? 'bg-[#EFF6FF]/95 border border-blue-400/70 shadow-[0_2px_10px_rgba(37,99,235,0.14)] text-[#0F172A]'
+                    : m.is_site_owner === 1
+                    ? 'bg-[#FFFBEB]/95 border-2 border-[#D4AF37]/75 shadow-sm text-[#1E1812]'
+                    : isMine
+                    ? 'bg-[#FFF7E6]/95 border border-[#D4AF37]/55 shadow-sm text-[#1E1812]'
+                    : 'bg-[#F8F5F0]/95 border border-[#D4AF37]/30 shadow-sm text-[#1E1812]'
+                }`
+              : `${hasSheen ? 'perk-bubble-sheen ' : ''}${
+                  m.has_diamond_frame === 1
+                    ? 'bg-[#171B2A]/90 border border-blue-500/60 shadow-[0_0_10px_rgba(37,99,235,0.25)] text-slate-100'
+                    : m.is_site_owner === 1
+                    ? 'bg-[#1F1A10] border border-[#D4AF37]/50 text-[#F8FAFC]'
+                    : isMine
+                    ? 'bg-[#1A140F] border border-[#D4AF37]/30'
+                    : 'bg-[#14100C] border border-white/10'
+                }`;
 
-            const senderCustomColor = getSafeCustomFontColor(m.sender_font_color);
+            const rawCustomColor = getSafeCustomFontColor(m.sender_font_color);
+            const senderCustomColor = customFrameOrEffect
+              ? rawCustomColor
+              : sanitizeReadableColorOnChatSurface(rawCustomColor, isLightPublic);
             const senderCustomSize =
               m.sender_font_size === 'sm' ? '12px' : m.sender_font_size === 'lg' ? '15.5px' : undefined;
             const senderCustomFamily =
               m.sender_font_family && ['Cairo', 'Tajawal', 'Amiri', 'IBM Plex Sans Arabic'].includes(m.sender_font_family)
                 ? `'${m.sender_font_family}', system-ui, sans-serif`
                 : undefined;
+
+            const safeRoleColorOnBg =
+              isLightPublic && (!m.role_color || m.role_color.toUpperCase() === '#D4AF37' || m.role_color.toUpperCase() === '#FDE047')
+                ? '#92600A'
+                : m.role_color || '#D4AF37';
 
             return (
               <div key={m.id} className={`flex items-start gap-2 group ${isMine ? 'flex-row-reverse' : ''}`}>
@@ -2005,14 +2079,17 @@ export function ChatPage() {
                           );
                         }
                       }}
-                      className="font-bold hover:underline flex items-center gap-1"
-                      style={m.is_site_owner === 1 ? undefined : { color: m.role_color || '#D4AF37' }}
+                      className={`font-bold hover:underline flex items-center gap-1 ${hasGlow ? 'perk-name-glow' : ''}`}
+                      style={m.is_site_owner === 1 ? undefined : { color: safeRoleColorOnBg }}
                       title="اضغط لعرض قائمة المتجر وإرسال هدية دون الخروج من الغرفة"
                     >
                       {m.is_site_owner === 1 ? (
                         <span className="owner-tent-nameplate text-[11px]">⛺ {m.display_name || 'شيخ الخيمه'}</span>
                       ) : (
-                        <span>{m.display_name || 'عضو'}</span>
+                        <>
+                          {hasCrown && <span title="تاج السلاطين">👑</span>}
+                          <span>{m.display_name || 'عضو'}</span>
+                        </>
                       )}
                       {getFlagMeta(m.active_flag_code) && (
                         <span className="text-xs leading-none" title={getFlagMeta(m.active_flag_code)?.name}>
@@ -2021,25 +2098,35 @@ export function ChatPage() {
                       )}
                       <ProfileTierBadge tier={m.profile_tier} compact />
                     </button>
+                    {m.is_site_owner !== 1 && hasFlair && (
+                      <span className={`px-1.5 py-0.2 rounded text-[9px] font-bold border ${isLightPublic ? 'bg-amber-100/90 border-amber-400/60 text-amber-900' : 'bg-[#D4AF37]/15 border-[#D4AF37]/40 text-[#FDE047]'}`}>
+                        ✨ مميز
+                      </span>
+                    )}
+                    {m.is_site_owner !== 1 && !hasFlair && hasWelcomePerk && (
+                      <span className={`px-1.5 py-0.2 rounded text-[9px] font-bold border ${isLightPublic ? 'bg-orange-50 border-orange-300 text-orange-800' : 'bg-amber-500/15 border-amber-400/35 text-amber-300'}`}>
+                        ⛺ ضيف الخيمة
+                      </span>
+                    )}
                     {m.is_site_owner !== 1 && (m.role_badge_label ? (
-                      <span className={`px-1.5 py-0.2 rounded text-[9px] font-bold ${getModFlairClass(m.role_distinct_style) || 'bg-[#D4AF37]/15 text-[#D4AF37] border border-[#D4AF37]/35'}`}>
+                      <span className={`px-1.5 py-0.2 rounded text-[9px] font-bold ${getModFlairClass(m.role_distinct_style) || (isLightPublic ? 'bg-amber-100 text-[#7A5208] border border-amber-400/50' : 'bg-[#D4AF37]/15 text-[#D4AF37] border border-[#D4AF37]/35')}`}>
                         {m.role_badge_label}
                       </span>
                     ) : m.role_name ? (
-                      <span className="text-[#D9C3A3]/75">{m.role_name}</span>
+                      <span className={isLightPublic ? 'text-[#5C4B3B] font-semibold' : 'text-[#D9C3A3]/75'}>{m.role_name}</span>
                     ) : null)}
                     {m.room_mod_rank_name && (
                       <span
-                        className="px-1.5 py-0.2 rounded text-[9px] font-bold border"
+                        className={`px-1.5 py-0.2 rounded text-[9px] font-bold border ${isLightPublic ? 'bg-sky-50' : ''}`}
                         style={{
-                          color: m.room_mod_rank_color || '#38BDF8',
+                          color: isLightPublic ? '#0369A1' : m.room_mod_rank_color || '#38BDF8',
                           borderColor: `${m.room_mod_rank_color || '#38BDF8'}55`,
                         }}
                       >
                         {m.room_mod_rank_name}
                       </span>
                     )}
-                    <span className="text-[#D9C3A3]/55 font-mono-nums">
+                    <span className={`font-mono-nums ${isLightPublic ? 'text-[#6B5A48]' : 'text-[#D9C3A3]/55'}`}>
                       {new Date(m.created_at).toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })}
                     </span>
                   </div>
@@ -2047,8 +2134,16 @@ export function ChatPage() {
                   {/* Smaller compact message box & sender typography visible to everyone */}
                   <div className={`rounded-xl px-2.5 py-1.5 leading-snug break-words user-chat-typography ${bubbleLook}`}>
                     {m.reply_content && (
-                      <div className="mb-1 px-2 py-0.5 rounded bg-black/30 border-r-2 border-[#D4AF37] text-[10px] text-[#D9C3A3]">
-                        <span className="font-bold text-[#D4AF37]">{m.reply_author}: </span>
+                      <div
+                        className={`mb-1 px-2 py-0.5 rounded border-r-2 text-[10px] ${
+                          isLightPublic && !customFrameOrEffect
+                            ? 'bg-[#EFE7D8]/90 border-[#B8860B] text-[#3A2D20]'
+                            : 'bg-black/30 border-[#D4AF37] text-[#D9C3A3]'
+                        }`}
+                      >
+                        <span className={`font-bold ${isLightPublic && !customFrameOrEffect ? 'text-[#855A0E]' : 'text-[#D4AF37]'}`}>
+                          {m.reply_author}:{' '}
+                        </span>
                         {formatStickerPreview(m.reply_content)}
                       </div>
                     )}
@@ -2069,13 +2164,13 @@ export function ChatPage() {
                       }
                       return (
                         <p
-                          className={m.message_type === 'sticker' ? 'text-sm font-bold text-[#D4AF37]' : ''}
+                          className={m.message_type === 'sticker' ? 'text-sm font-bold text-[#B45309]' : ''}
                           data-custom-font-color={senderCustomColor && m.message_type !== 'sticker' ? 'true' : undefined}
                           style={
                             m.message_type === 'sticker'
                               ? undefined
                               : {
-                                  color: senderCustomColor,
+                                  color: senderCustomColor || (isLightPublic && !customFrameOrEffect ? '#1E1812' : undefined),
                                   fontFamily: senderCustomFamily,
                                   fontSize: senderCustomSize,
                                 }
@@ -2085,18 +2180,22 @@ export function ChatPage() {
                         </p>
                       );
                     })()}
-                    {m.is_edited === 1 && <span className="text-[9px] text-[#D9C3A3]/60 mr-1">(معدّلة)</span>}
+                    {m.is_edited === 1 && (
+                      <span className={`text-[9px] mr-1 ${isLightPublic && !customFrameOrEffect ? 'text-[#6B5A48]' : 'text-[#D9C3A3]/60'}`}>
+                        (معدّلة)
+                      </span>
+                    )}
                   </div>
 
                   {/* Message Quick Actions */}
-                  <div className="flex items-center gap-2 mt-0.5 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity text-[10px] text-[#D9C3A3]">
-                    <button onClick={() => setReplyTo(m)} className="hover:text-[#D4AF37] flex items-center gap-0.5">
+                  <div className={`flex items-center gap-2 mt-0.5 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity text-[10px] ${isLightPublic ? 'text-[#5C4B3B]' : 'text-[#D9C3A3]'}`}>
+                    <button onClick={() => setReplyTo(m)} className="hover:text-[#B45309] flex items-center gap-0.5">
                       <CornerUpRight className="w-2.5 h-2.5" /> رد
                     </button>
                     {m.user_id && m.user_id !== user.id && (
                       <button
                         onClick={() => openInRoomStoreForUser({ id: m.user_id!, name: m.display_name || 'عضو', username: m.username }, 'gifts')}
-                        className="hover:text-[#D4AF37] flex items-center gap-0.5"
+                        className="hover:text-[#B45309] flex items-center gap-0.5"
                       >
                         <Gift className="w-2.5 h-2.5" /> إهداء
                       </button>
@@ -2107,23 +2206,23 @@ export function ChatPage() {
                           setEditingMsg(m);
                           setInputText(m.content);
                         }}
-                        className="hover:text-[#D4AF37]"
+                        className="hover:text-[#B45309]"
                       >
                         <Edit3 className="w-2.5 h-2.5" />
                       </button>
                     )}
                     {canPin && (
-                      <button onClick={() => togglePin(m)} className="hover:text-[#D4AF37]">
+                      <button onClick={() => togglePin(m)} className="hover:text-[#B45309]">
                         <Pin className="w-2.5 h-2.5" />
                       </button>
                     )}
                     {canDelete && (
-                      <button onClick={() => deleteMessage(m.id)} className="hover:text-rose-400">
+                      <button onClick={() => deleteMessage(m.id)} className="hover:text-rose-600">
                         <Trash2 className="w-2.5 h-2.5" />
                       </button>
                     )}
                     {!isMine && (
-                      <button onClick={() => reportMsg(m)} className="hover:text-amber-400">
+                      <button onClick={() => reportMsg(m)} className="hover:text-amber-600">
                         <Flag className="w-2.5 h-2.5" />
                       </button>
                     )}
@@ -2133,8 +2232,10 @@ export function ChatPage() {
             );
           })}
           <div ref={bottomRef} />
-          </div>
-        </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Typing Indicator & Error */}
         {(Object.keys(typingUsers).length > 0 || error) && (
@@ -2845,7 +2946,7 @@ export function ChatPage() {
                           onClick={sendCoinsToMember}
                           className="px-3.5 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs font-bold flex items-center gap-1 whitespace-nowrap"
                         >
-                          <Coins className="w-3.5 h-3.5" /> إرسال عملات
+                          <KheimtnaCoinIcon className="w-3.5 h-3.5" /> إرسال عملات
                         </button>
                       </div>
                     </div>
@@ -3090,7 +3191,7 @@ export function ChatPage() {
                     inRoomStoreTab === 'coins' ? 'bg-[#D4AF37] text-[#0B0907]' : 'text-[#D9C3A3]'
                   }`}
                 >
-                  <Coins className="w-3.5 h-3.5" /> إرسال عملات
+                  <KheimtnaCoinIcon className="w-3.5 h-3.5" /> إرسال عملات
                 </button>
                 <button
                   type="button"

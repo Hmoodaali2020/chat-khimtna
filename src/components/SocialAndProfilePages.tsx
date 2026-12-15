@@ -1,11 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { Award, Ban, Bell, Check, Clock, Coins, Crown, Flag, Gem, Gift, Link2, Lock, Mail, MailCheck, MailOpen, Moon, Palette, Send, ShieldAlert, Sparkles, Sun, Type, Upload, UserCheck, UserPlus, UserX, Volume2 } from 'lucide-react';
+import { Award, Ban, Bell, Check, Clock, Crown, Flag, Gem, Gift, Link2, Lock, Mail, MailCheck, MailOpen, Moon, Palette, Send, ShieldAlert, Sparkles, Sun, Type, Upload, UserCheck, UserPlus, UserX, Volume2 } from 'lucide-react';
 import { FONT_FAMILIES, FONT_SIZES, useApp } from '../context/AppContext';
 import { apiFetch } from '../lib/api';
 import { buildShortShareUrl } from '../lib/routes';
 import { getFlagMeta } from '../utils/flags';
 import { EmailVerifyBanner } from './AuthPages';
 import { ProfileTierBadge, SapphireAvatar } from './SapphireAvatar';
+import { KheimtnaCoinIcon } from './KheimtnaCoinIcon';
+import {
+  ChatBoxBackdrop,
+  DEFAULT_CHAT_BG_COLOR,
+  DEFAULT_CHAT_BG_IMAGE,
+  DEFAULT_CHAT_BG_OPACITY,
+  isLightBackgroundHex,
+} from './ChatBoxBackdrop';
 import type { AuthUserPayload, CountryFlagStoreItem, EntryMessagePackItem, LuxuryAvatarItem, PresetAvatarItem, PrivateMessageItem, ProfileFrameItem } from '../types/kheimtna';
 
 export function ProfilePage() {
@@ -135,15 +143,10 @@ export function ProfilePage() {
               <>
                 <button
                   type="button"
-                  onClick={() =>
-                    openQuickOwnerContact(
-                      'طلب شراء عملات',
-                      `مرحباً شيخ الخيمه، أرغب في شراء عملات لحسابي (#${pUser.public_id || pUser.id}).`
-                    )
-                  }
+                  onClick={() => navigate('store')}
                   className="px-3.5 py-2 rounded-xl border border-[#D4AF37]/45 text-[#D4AF37] text-xs font-bold flex items-center gap-1.5 hover:bg-[#D4AF37]/10"
                 >
-                  <Coins className="w-4 h-4" /> شراء عملات
+                  <KheimtnaCoinIcon className="w-4 h-4" /> شراء عملات
                 </button>
                 <button onClick={() => navigate('settings')} className="px-4 py-2 rounded-xl bg-[#D4AF37] text-[#0B0907] text-xs font-bold">
                   تعديل الملف الشخصي
@@ -168,7 +171,7 @@ export function ProfilePage() {
         <div className="px-6 pb-6 flex flex-col gap-4">
           <p className="text-sm text-[#D9C3A3]">{pUser.profile.bio || 'لا توجد نبذة تعريفية بعد.'}</p>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-white/10 text-xs">
-            <StatMini icon={<Coins className="w-4 h-4 text-[#D4AF37]" />} label="العملات" value={`${pUser.wallet.balance}`} />
+            <StatMini icon={<KheimtnaCoinIcon className="w-4 h-4" />} label="العملات" value={`${pUser.wallet.balance}`} />
             <StatMini icon={<Clock className="w-4 h-4 text-[#D4AF37]" />} label="وقت البقاء" value={`${Math.floor(pUser.total_stay_seconds / 60)} دقيقة`} />
             <StatMini icon={<Award className="w-4 h-4 text-[#D4AF37]" />} label="الأوسمة" value={`${data.badges.length}`} />
             <StatMini icon={<Gift className="w-4 h-4 text-[#D4AF37]" />} label="الهدايا المستلمة" value={`${data.giftsReceived.length}`} />
@@ -415,7 +418,7 @@ export function FriendsPage() {
 }
 
 export function PrivateMessagesPage() {
-  const { user, pmTargetUserId, wsSubscribe, refreshAuth } = useApp();
+  const { user, pmTargetUserId, wsSubscribe, refreshAuth, siteSettings } = useApp();
   const [convos, setConvos] = useState<
     Array<{
       id: number;
@@ -609,54 +612,97 @@ export function PrivateMessagesPage() {
             </span>
           </div>
         )}
-        <div className="flex-1 p-4 overflow-y-auto flex flex-col gap-3">
-          {!selectedId ? (
-            <p className="text-xs text-[#D9C3A3] m-auto">اختر صديقاً متصلاً أو محادثة لعرض الرسائل الخاصة.</p>
-          ) : msgs.length === 0 ? (
-            <p className="text-xs text-[#D9C3A3] m-auto">ابدأ أول رسالة في هذه المحادثة الخاصة.</p>
-          ) : (
-            msgs.map((m) => {
-              const isMine = m.sender_id === user.id;
-              const senderName = m.sender_name || (isMine ? user.profile.display_name : activePartner?.display_name || 'عضو');
-              const senderAvatar = m.sender_avatar ?? (isMine ? user.profile.avatar_url : activePartner?.avatar_url);
-              const senderDiamond = m.sender_has_diamond_frame ?? (isMine ? user.profile.has_diamond_frame : activePartner?.has_diamond_frame);
-              const senderTier = m.sender_profile_tier ?? (isMine ? user.profile.profile_tier : activePartner?.profile_tier);
-              const senderRole = m.sender_role_name || (isMine ? user.roles[0]?.name : activePartner?.role_name) || 'عضو عادي';
-              const senderRoleColor = m.sender_role_color || (isMine ? user.roles[0]?.color : activePartner?.role_color) || '#D4AF37';
+        {(() => {
+          const pmBgEnabled = siteSettings.private_chat_bg_enabled !== 'false';
+          const pmBgColor = siteSettings.private_chat_bg_color || DEFAULT_CHAT_BG_COLOR;
+          const pmBgImage = siteSettings.private_chat_bg_image ?? DEFAULT_CHAT_BG_IMAGE;
+          const pmBgOpacity = Number(siteSettings.private_chat_bg_opacity ?? DEFAULT_CHAT_BG_OPACITY);
+          const isLightPm = isLightBackgroundHex(pmBgColor);
 
-              return (
-                <div key={m.id} className={`flex items-start gap-2.5 ${isMine ? 'flex-row-reverse' : ''}`}>
-                  <SapphireAvatar
-                    src={senderAvatar}
-                    name={senderName}
-                    hasDiamondFrame={senderDiamond}
-                    size="sm"
-                  />
-                  <div
-                    className={`max-w-[75%] px-4 py-2.5 rounded-2xl text-sm user-chat-typography ${
-                      isMine ? 'bg-[#241D15] border border-[#D4AF37]/30' : 'bg-[#1A1510] border border-white/10'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 flex-wrap mb-1">
-                      <span className="text-xs font-bold text-[#F5EFE6]">{senderName}</span>
-                      <ProfileTierBadge tier={senderTier} compact />
-                      <span
-                        className="px-2 py-0.5 rounded bg-black/45 border border-white/10 text-[10px] font-bold"
-                        style={{ color: senderRoleColor }}
-                      >
-                        {senderRole}
-                      </span>
-                    </div>
-                    <p>{m.content}</p>
-                    <p className="text-[10px] text-[#D9C3A3]/55 font-mono-nums mt-1">
-                      {new Date(m.created_at).toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })}
-                    </p>
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
+          return (
+            <div className={`relative flex-1 min-h-0 overflow-hidden flex flex-col ${isLightPm ? 'chat-surface-light' : ''}`}>
+              <ChatBoxBackdrop
+                bgColor={pmBgColor}
+                bgImage={pmBgImage}
+                opacityPercent={pmBgOpacity}
+                enabled={pmBgEnabled}
+              />
+              <div className="relative z-10 flex-1 p-4 overflow-y-auto flex flex-col gap-3">
+                {!selectedId ? (
+                  <p className={`text-xs m-auto font-semibold px-4 py-2 rounded-xl ${isLightPm ? 'text-[#4A3D31] bg-white/85 border border-[#D4AF37]/25' : 'text-[#D9C3A3]'}`}>
+                    اختر صديقاً متصلاً أو محادثة لعرض الرسائل الخاصة.
+                  </p>
+                ) : msgs.length === 0 ? (
+                  <p className={`text-xs m-auto font-semibold px-4 py-2 rounded-xl ${isLightPm ? 'text-[#4A3D31] bg-white/85 border border-[#D4AF37]/25' : 'text-[#D9C3A3]'}`}>
+                    ابدأ أول رسالة في هذه المحادثة الخاصة.
+                  </p>
+                ) : (
+                  msgs.map((m) => {
+                    const isMine = m.sender_id === user.id;
+                    const senderName = m.sender_name || (isMine ? user.profile.display_name : activePartner?.display_name || 'عضو');
+                    const senderAvatar = m.sender_avatar ?? (isMine ? user.profile.avatar_url : activePartner?.avatar_url);
+                    const senderDiamond = m.sender_has_diamond_frame ?? (isMine ? user.profile.has_diamond_frame : activePartner?.has_diamond_frame);
+                    const senderTier = m.sender_profile_tier ?? (isMine ? user.profile.profile_tier : activePartner?.profile_tier);
+                    const senderRole = m.sender_role_name || (isMine ? user.roles[0]?.name : activePartner?.role_name) || 'عضو عادي';
+                    const senderRoleColor = m.sender_role_color || (isMine ? user.roles[0]?.color : activePartner?.role_color) || '#B45309';
+                    const perks = Array.isArray(m.sender_chat_perks) ? m.sender_chat_perks : [];
+                    const hasSheen = perks.includes('vip_bubble_sheen');
+                    const hasGlow = perks.includes('golden_name_glow');
+                    const hasCrown = perks.includes('crown_chat_emblem');
+                    const hasWhisper = perks.includes('priority_whisper');
+
+                    return (
+                      <div key={m.id} className={`flex items-start gap-2.5 ${isMine ? 'flex-row-reverse' : ''}`}>
+                        <SapphireAvatar
+                          src={senderAvatar}
+                          name={senderName}
+                          hasDiamondFrame={senderDiamond}
+                          size="sm"
+                        />
+                        <div
+                          className={`max-w-[75%] px-4 py-2.5 rounded-2xl text-sm user-chat-typography shadow-sm ${hasSheen ? 'perk-bubble-sheen' : ''} ${
+                            isLightPm
+                              ? isMine
+                                ? 'bg-[#FFF8E6]/95 border border-[#D4AF37]/55 text-[#1E1812]'
+                                : 'bg-[#FAF6EE]/95 border border-[#D4AF37]/30 text-[#1E1812]'
+                              : isMine
+                              ? 'bg-[#241D15] border border-[#D4AF37]/30'
+                              : 'bg-[#1A1510] border border-white/10'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 flex-wrap mb-1">
+                            <span className={`text-xs font-bold flex items-center gap-1 ${hasGlow ? 'perk-name-glow' : ''} ${isLightPm ? 'text-[#1E1812]' : 'text-[#F5EFE6]'}`}>
+                              {hasCrown && <span title="تاج السلاطين">👑</span>}
+                              {senderName}
+                            </span>
+                            <ProfileTierBadge tier={senderTier} compact />
+                            {hasWhisper && (
+                              <span className="px-1.5 py-0.2 rounded bg-sky-500/15 border border-sky-500/35 text-[9px] font-bold text-sky-700 dark:text-sky-300">
+                                📩 خاص مميز
+                              </span>
+                            )}
+                            <span
+                              className={`px-2 py-0.5 rounded border text-[10px] font-bold ${
+                                isLightPm ? 'bg-amber-50 border-amber-300/60' : 'bg-black/45 border-white/10'
+                              }`}
+                              style={{ color: isLightPm && senderRoleColor.toUpperCase() === '#D9C3A3' ? '#785A28' : senderRoleColor }}
+                            >
+                              {senderRole}
+                            </span>
+                          </div>
+                          <p className={isLightPm ? '!text-[#1E1812]' : undefined}>{m.content}</p>
+                          <p className={`text-[10px] font-mono-nums mt-1 ${isLightPm ? 'text-[#6B5A48]' : 'text-[#D9C3A3]/55'}`}>
+                            {new Date(m.created_at).toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          );
+        })()}
         {err && <p className="px-4 py-1 text-xs text-rose-300">{err}</p>}
         {selectedId && (
           <form onSubmit={send} className="p-3 border-t border-white/10 flex gap-2">

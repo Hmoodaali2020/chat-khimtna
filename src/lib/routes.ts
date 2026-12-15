@@ -44,8 +44,27 @@ export interface ParsedRoute {
   profileUsername?: string;
 }
 
+export function stripBasePath(pathname: string): string {
+  const base = ((import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL || '/').replace(/\/+$/, '');
+  const raw = pathname || '/';
+  if (base && base !== '/' && raw.startsWith(base)) {
+    const rest = raw.slice(base.length);
+    return rest.startsWith('/') ? rest : `/${rest}`;
+  }
+  return raw;
+}
+
+export function withBasePath(routePath: string): string {
+  const base = ((import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL || '/').replace(/\/+$/, '');
+  const normalized = routePath.startsWith('/') ? routePath : `/${routePath}`;
+  if (base && base !== '/') {
+    return normalized === '/' ? `${base}/` : `${base}${normalized}`;
+  }
+  return normalized;
+}
+
 export function parsePathToRoute(pathname: string): ParsedRoute {
-  const clean = (pathname || '/').replace(/\/+$/, '') || '/';
+  const clean = (stripBasePath(pathname) || '/').replace(/\/+$/, '') || '/';
 
   if (clean === '/') return { page: 'hero' };
   if (clean === '/login') return { page: 'login' };
@@ -188,6 +207,6 @@ export function buildShortShareUrl(
   opts?: { roomId?: number; profileUsername?: string | null; siteSettings?: Record<string, string> }
 ): string {
   const origin = getPublicOrigin(opts?.siteSettings);
-  const path = buildPathFromRoute(page, opts);
+  const path = withBasePath(buildPathFromRoute(page, opts));
   return origin ? `${origin}${path === '/' ? '' : path}` : path;
 }

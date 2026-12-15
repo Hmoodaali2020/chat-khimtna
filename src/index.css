@@ -263,6 +263,22 @@ html:not(.dark) .shadow-lg {
   color: var(--user-font-color, var(--theme-text));
 }
 
+.chat-surface-light {
+  --theme-text: #1E1812;
+  --user-font-color: #1E1812;
+}
+.chat-surface-light .user-chat-typography:not([class*="chat-frame-"]):not([class*="msg-fx-"]):not([class*="phrase-frame-"]) {
+  color: #1E1812;
+}
+
+.perk-bubble-sheen {
+  box-shadow: 0 2px 14px rgba(212, 175, 55, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  border-color: rgba(212, 175, 55, 0.65) !important;
+}
+.perk-name-glow {
+  text-shadow: 0 0 10px rgba(212, 175, 55, 0.55);
+}
+
 .font-display {
   font-family: var(--font-display);
 }

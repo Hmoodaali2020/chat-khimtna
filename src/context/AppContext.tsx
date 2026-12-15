@@ -29,7 +29,7 @@ import {
   type SiteTemplateColorDef,
   type SiteTemplateDef,
 } from '../constants/siteThemes';
-import { buildPathFromRoute, parsePathToRoute } from '../lib/routes';
+import { buildPathFromRoute, parsePathToRoute, withBasePath } from '../lib/routes';
 
 export const FREE_THEMES = [
   { key: 'obsidian-gold', name: 'منتصف الليل والذهب', swatch: '#E5B84B', bg: '#080B12' },
@@ -238,7 +238,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const nextPage: PageId = userRef.current ? 'contact-admin' : 'login';
     setPage(nextPage);
     try {
-      const nextPath = buildPathFromRoute(nextPage);
+      const nextPath = withBasePath(buildPathFromRoute(nextPage));
       if (window.location.pathname !== nextPath) {
         window.history.pushState(null, '', nextPath);
       }
@@ -932,6 +932,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               title: 'تم قبول طلب التواصل ونقله للخاص',
               subtitle: 'قبل شيخ الخيمه محادثتك ونقل جميع الرسائل إلى صندوق الرسائل الخاصة.',
             });
+          } else if (parsed.event === 'store:order_approved') {
+            const ord = parsed.payload as { title?: string };
+            refreshAuth();
+            pushCelebration({
+              kind: 'level',
+              title: 'تم اعتماد طلب الشحن وتفعيله!',
+              subtitle: `تم تفعيل "${ord.title || 'باقتك'}" وإضافة العملات والامتيازات إلى حسابك.`,
+            });
           } else if (parsed.event === 'user:warning') {
             const w = parsed.payload as { reason?: string; actorName?: string };
             pushCelebration({
@@ -1419,7 +1427,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const pushCleanUrl = useCallback(
     (p: PageId, opts?: { roomId?: number; profileUsername?: string | null }) => {
       try {
-        const nextPath = buildPathFromRoute(p, opts);
+        const nextPath = withBasePath(buildPathFromRoute(p, opts));
         if (window.location.pathname !== nextPath) {
           window.history.pushState(null, '', nextPath);
         }

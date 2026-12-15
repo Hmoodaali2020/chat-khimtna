@@ -3,6 +3,13 @@ import { Maximize2, Mail, Send, Users, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { apiFetch } from '../lib/api';
 import { ProfileTierBadge, SapphireAvatar } from './SapphireAvatar';
+import {
+  ChatBoxBackdrop,
+  DEFAULT_CHAT_BG_COLOR,
+  DEFAULT_CHAT_BG_IMAGE,
+  DEFAULT_CHAT_BG_OPACITY,
+  isLightBackgroundHex,
+} from './ChatBoxBackdrop';
 import type { PrivateMessageItem } from '../types/kheimtna';
 
 interface ConversationPartner {
@@ -31,7 +38,7 @@ interface OnlineFriend {
 }
 
 export function QuickPmBox() {
-  const { user, pmBoxOpen, setPmBoxOpen, pmTargetUserId, navigate, wsSubscribe, refreshAuth } = useApp();
+  const { user, pmBoxOpen, setPmBoxOpen, pmTargetUserId, navigate, wsSubscribe, refreshAuth, siteSettings } = useApp();
   const [convos, setConvos] = useState<ConversationPartner[]>([]);
   const [onlineFriends, setOnlineFriends] = useState<OnlineFriend[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(pmTargetUserId);
@@ -236,56 +243,102 @@ export function QuickPmBox() {
         </div>
       )}
 
-      {/* Messages Feed showing Sender Name, Avatar, and Rank on every PM */}
-      <div className="flex-1 overflow-y-auto p-3 flex flex-col gap-2.5 bg-[#0E0B08]/70">
-        {!selectedId ? (
-          <p className="m-auto text-xs text-[#D9C3A3] text-center">اختر عضواً أو صديقاً متصلاً لبدء المحادثة الخاصة.</p>
-        ) : msgs.length === 0 ? (
-          <p className="m-auto text-xs text-[#D9C3A3] text-center">لا توجد رسائل بعد. اكتب أول رسالة!</p>
-        ) : (
-          msgs.map((m) => {
-            const isMine = m.sender_id === user.id;
-            const senderName = m.sender_name || (isMine ? user.profile.display_name : activePartner?.display_name || 'عضو');
-            const senderAvatar = m.sender_avatar ?? (isMine ? user.profile.avatar_url : activePartner?.avatar_url);
-            const senderDiamond = m.sender_has_diamond_frame ?? (isMine ? user.profile.has_diamond_frame : activePartner?.has_diamond_frame);
-            const senderTier = m.sender_profile_tier ?? (isMine ? user.profile.profile_tier : activePartner?.profile_tier);
-            const senderRole = m.sender_role_name || (isMine ? user.roles[0]?.name : activePartner?.role_name) || 'عضو عادي';
-            const senderRoleColor = m.sender_role_color || (isMine ? user.roles[0]?.color : activePartner?.role_color) || '#D4AF37';
+      {/* Messages Feed showing Sender Name, Avatar, Rank & Perks over configurable Private Box Backdrop */}
+      {(() => {
+        const pmBgEnabled = siteSettings.private_chat_bg_enabled !== 'false';
+        const pmBgColor = siteSettings.private_chat_bg_color || DEFAULT_CHAT_BG_COLOR;
+        const pmBgImage = siteSettings.private_chat_bg_image ?? DEFAULT_CHAT_BG_IMAGE;
+        const pmBgOpacity = Number(siteSettings.private_chat_bg_opacity ?? DEFAULT_CHAT_BG_OPACITY);
+        const isLightPm = isLightBackgroundHex(pmBgColor);
 
-            return (
-              <div key={m.id} className={`flex items-start gap-2 ${isMine ? 'flex-row-reverse' : ''}`}>
-                <SapphireAvatar
-                  src={senderAvatar}
-                  name={senderName}
-                  hasDiamondFrame={senderDiamond}
-                  size="xs"
-                />
-                <div
-                  className={`max-w-[78%] rounded-xl px-3 py-2 border ${
-                    isMine ? 'bg-[#241D15] border-[#D4AF37]/30' : 'bg-[#19140F] border-white/10'
-                  }`}
-                >
-                  <div className="flex items-center gap-1.5 flex-wrap mb-1">
-                    <span className="text-[11px] font-bold text-[#F5EFE6]">{senderName}</span>
-                    <ProfileTierBadge tier={senderTier} compact />
-                    <span
-                      className="px-1.5 py-0.5 rounded bg-black/40 border border-white/10 text-[9px] font-bold"
-                      style={{ color: senderRoleColor }}
-                    >
-                      {senderRole}
-                    </span>
-                  </div>
-                  <p className="text-xs text-[#F5EFE6] leading-relaxed user-chat-typography break-words">{m.content}</p>
-                  <p className="text-[9px] text-[#D9C3A3]/55 font-mono-nums mt-1">
-                    {new Date(m.created_at).toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })}
-                  </p>
-                </div>
-              </div>
-            );
-          })
-        )}
-        <div ref={bottomRef} />
-      </div>
+        return (
+          <div className={`relative flex-1 min-h-0 overflow-hidden flex flex-col ${isLightPm ? 'chat-surface-light' : ''}`}>
+            <ChatBoxBackdrop
+              bgColor={pmBgColor}
+              bgImage={pmBgImage}
+              opacityPercent={pmBgOpacity}
+              enabled={pmBgEnabled}
+              compact
+            />
+            <div className="relative z-10 flex-1 overflow-y-auto p-3 flex flex-col gap-2.5">
+              {!selectedId ? (
+                <p className={`m-auto text-xs text-center font-semibold px-3 py-1.5 rounded-xl ${isLightPm ? 'text-[#4A3D31] bg-white/85 border border-[#D4AF37]/25' : 'text-[#D9C3A3]'}`}>
+                  اختر عضواً أو صديقاً متصلاً لبدء المحادثة الخاصة.
+                </p>
+              ) : msgs.length === 0 ? (
+                <p className={`m-auto text-xs text-center font-semibold px-3 py-1.5 rounded-xl ${isLightPm ? 'text-[#4A3D31] bg-white/85 border border-[#D4AF37]/25' : 'text-[#D9C3A3]'}`}>
+                  لا توجد رسائل بعد. اكتب أول رسالة!
+                </p>
+              ) : (
+                msgs.map((m) => {
+                  const isMine = m.sender_id === user.id;
+                  const senderName = m.sender_name || (isMine ? user.profile.display_name : activePartner?.display_name || 'عضو');
+                  const senderAvatar = m.sender_avatar ?? (isMine ? user.profile.avatar_url : activePartner?.avatar_url);
+                  const senderDiamond = m.sender_has_diamond_frame ?? (isMine ? user.profile.has_diamond_frame : activePartner?.has_diamond_frame);
+                  const senderTier = m.sender_profile_tier ?? (isMine ? user.profile.profile_tier : activePartner?.profile_tier);
+                  const senderRole = m.sender_role_name || (isMine ? user.roles[0]?.name : activePartner?.role_name) || 'عضو عادي';
+                  const senderRoleColor = m.sender_role_color || (isMine ? user.roles[0]?.color : activePartner?.role_color) || '#B45309';
+                  const perks = Array.isArray(m.sender_chat_perks) ? m.sender_chat_perks : [];
+                  const hasSheen = perks.includes('vip_bubble_sheen');
+                  const hasGlow = perks.includes('golden_name_glow');
+                  const hasCrown = perks.includes('crown_chat_emblem');
+                  const hasWhisper = perks.includes('priority_whisper');
+
+                  return (
+                    <div key={m.id} className={`flex items-start gap-2 ${isMine ? 'flex-row-reverse' : ''}`}>
+                      <SapphireAvatar
+                        src={senderAvatar}
+                        name={senderName}
+                        hasDiamondFrame={senderDiamond}
+                        size="xs"
+                      />
+                      <div
+                        className={`max-w-[78%] rounded-xl px-3 py-2 border shadow-sm ${hasSheen ? 'perk-bubble-sheen' : ''} ${
+                          isLightPm
+                            ? isMine
+                              ? 'bg-[#FFF8E6]/95 border-[#D4AF37]/55 text-[#1E1812]'
+                              : 'bg-[#FAF6EE]/95 border-[#D4AF37]/30 text-[#1E1812]'
+                            : isMine
+                            ? 'bg-[#241D15] border-[#D4AF37]/30 text-[#F5EFE6]'
+                            : 'bg-[#19140F] border-white/10 text-[#F5EFE6]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 flex-wrap mb-1">
+                          <span className={`text-[11px] font-bold flex items-center gap-1 ${hasGlow ? 'perk-name-glow' : ''} ${isLightPm ? 'text-[#1E1812]' : 'text-[#F5EFE6]'}`}>
+                            {hasCrown && <span title="تاج السلاطين">👑</span>}
+                            {senderName}
+                          </span>
+                          <ProfileTierBadge tier={senderTier} compact />
+                          {hasWhisper && (
+                            <span className="px-1.5 py-0.2 rounded bg-sky-500/15 border border-sky-500/35 text-[9px] font-bold text-sky-700 dark:text-sky-300">
+                              📩 مميز
+                            </span>
+                          )}
+                          <span
+                            className={`px-1.5 py-0.5 rounded border text-[9px] font-bold ${
+                              isLightPm ? 'bg-amber-50 border-amber-300/60' : 'bg-black/40 border-white/10'
+                            }`}
+                            style={{ color: isLightPm && senderRoleColor.toUpperCase() === '#D9C3A3' ? '#785A28' : senderRoleColor }}
+                          >
+                            {senderRole}
+                          </span>
+                        </div>
+                        <p className={`text-xs leading-relaxed user-chat-typography break-words ${isLightPm ? '!text-[#1E1812]' : 'text-[#F5EFE6]'}`}>
+                          {m.content}
+                        </p>
+                        <p className={`text-[9px] font-mono-nums mt-1 ${isLightPm ? 'text-[#6B5A48]' : 'text-[#D9C3A3]/55'}`}>
+                          {new Date(m.created_at).toLocaleTimeString('ar-SA', { hour: '2-digit', minute: '2-digit' })}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+              <div ref={bottomRef} />
+            </div>
+          </div>
+        );
+      })()}
 
       {err && <p className="px-3 py-1 text-[11px] text-rose-300 bg-rose-950/30">{err}</p>}
 

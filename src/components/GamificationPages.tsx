@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Award, Calendar, CheckCircle2, Clock, Coins, Crown, Lock, Sparkles, Star, Timer, Trophy } from 'lucide-react';
+import { Award, Calendar, CheckCircle2, Clock, Crown, Lock, Sparkles, Star, Timer, Trophy } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { apiFetch } from '../lib/api';
+import { KheimtnaCoinIcon } from './KheimtnaCoinIcon';
 import type { BadgeItem, CompetitionItem, LevelItem, TaskItem } from '../types/kheimtna';
 
 export function LevelsPage() {
@@ -506,7 +507,7 @@ export function CompetitionsPage() {
 
               <div className="flex flex-wrap gap-3 text-xs font-mono-nums text-[#D4AF37]">
                 <span className="flex items-center gap-1">
-                  <Coins className="w-3.5 h-3.5" /> الجائزة: {c.reward_coins} عملة
+                  <KheimtnaCoinIcon className="w-3.5 h-3.5" /> الجائزة: {c.reward_coins} عملة
                 </span>
                 <span>·</span>
                 <span>+{c.reward_xp} XP</span>

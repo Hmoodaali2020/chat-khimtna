@@ -142,6 +142,7 @@ export interface AuthUserPayload {
   ownedEntryPacks?: string[];
   ownedLuxuryAvatars?: string[];
   ownedCountryFlags?: string[];
+  ownedChatPerks?: string[];
   modLimits?: ModeratorDurationLimits;
   canUploadCustomPhoto?: boolean;
   canBroadcastVoice?: boolean;
@@ -230,6 +231,7 @@ export interface ChatMessage {
   level_color?: string;
   level_name?: string;
   level_frame?: string;
+  sender_chat_perks?: string[];
 }
 
 export type ColorMode = 'dark' | 'light';
@@ -274,6 +276,7 @@ export interface PrivateMessageItem {
   sender_profile_tier?: string;
   sender_role_name?: string;
   sender_role_color?: string;
+  sender_chat_perks?: string[];
 }
 
 export interface ReadyPhraseItem {
@@ -680,4 +683,69 @@ export interface VoiceBroadcasterItem {
   avatar_url: string;
   granted_by_name?: string;
 }
+
+export interface JodCoinPackageItem {
+  id: number;
+  package_key: string;
+  title: string;
+  subtitle: string;
+  description: string;
+  tag: string;
+  coins_amount: number;
+  bonus_coins: number;
+  price_jod: number;
+  chat_perks_json: string;
+  chat_perks?: string[];
+  accent_color: string;
+  sort_order: number;
+  is_active: number;
+}
+
+export interface FirstTenPackageItem {
+  id: number;
+  package_key: string;
+  title: string;
+  subtitle: string;
+  description: string;
+  price_jod: number;
+  price_coins: number;
+  coins_reward: number;
+  free_cover_grant: number;
+  entry_pack_count: number;
+  chat_frame_count: number;
+  included_entry_pack_key: string;
+  included_chat_frame_key: string;
+  profile_tier_grant: string;
+  chat_perks_json: string;
+  chat_perks?: string[];
+  max_purchases: number;
+  purchases_count: number;
+  remaining_slots?: number;
+  purchased_by_me?: boolean;
+  my_slot_number?: number | null;
+  accent_color: string;
+  is_active: number;
+}
+
+export interface JodPurchaseOrderItem {
+  id: number;
+  user_id: number;
+  username?: string;
+  display_name?: string;
+  public_id?: number;
+  order_type: 'jod_coin' | 'first_ten';
+  ref_id: number;
+  title: string;
+  amount_jod: number;
+  coins_to_grant: number;
+  payment_method: string;
+  payment_reference: string;
+  user_note: string;
+  status: 'pending' | 'approved' | 'rejected';
+  admin_note: string;
+  reviewed_by?: number | null;
+  reviewed_at?: number | null;
+  created_at: number;
+}
+
 

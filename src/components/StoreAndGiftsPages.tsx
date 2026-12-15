@@ -1,14 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  Award,
+  Banknote,
   CalendarHeart,
   Check,
   ChevronDown,
   ChevronUp,
-  Coins,
+  Clock,
+  CreditCard,
   Crown,
   DoorOpen,
   Flag,
+  Flame,
   Frame,
   Gem,
   Gift,
@@ -26,13 +30,18 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { apiFetch } from '../lib/api';
+import { KheimtnaCoinIcon } from './KheimtnaCoinIcon';
 import { SapphireAvatar } from './SapphireAvatar';
 import { SEASON_CATEGORY_META, SeasonIcon, type SeasonCategoryKey } from './SeasonIcon';
+import { CHAT_PERKS_CATALOG, getChatPerkMeta } from '../constants/chatPerks';
 import type {
   ChatFrameItem,
   CountryFlagStoreItem,
   EntryMessagePackItem,
+  FirstTenPackageItem,
   GiftItem,
+  JodCoinPackageItem,
+  JodPurchaseOrderItem,
   LuxuryAvatarItem,
   PhrasePackItem,
   ProfileFrameItem,
@@ -47,6 +56,8 @@ const GIFT_QTY_PRESETS = [1, 5, 10, 25, 50];
 
 export type StoreTabId =
   | 'gifts'
+  | 'jod-coins'
+  | 'first-ten'
   | 'packages'
   | 'seasonal-packages'
   | 'profile-frames'
@@ -145,6 +156,23 @@ export function StorePage({ initialTab = 'gifts' }: { initialTab?: StoreTabId })
     Array<{ id: number; amount: number; type: string; description: string; created_at: number }>
   >([]);
   const [storeAds, setStoreAds] = useState<Array<{ id: number; title: string; body: string }>>([]);
+  const [jodPackages, setJodPackages] = useState<JodCoinPackageItem[]>([]);
+  const [myJodOrders, setMyJodOrders] = useState<JodPurchaseOrderItem[]>([]);
+  const [ownedChatPerks, setOwnedChatPerks] = useState<string[]>([]);
+  const [firstTenPackages, setFirstTenPackages] = useState<FirstTenPackageItem[]>([]);
+
+  const [orderModal, setOrderModal] = useState<{
+    type: 'jod_coin' | 'first_ten';
+    id: number;
+    title: string;
+    priceJod: number;
+    coinsText: string;
+  } | null>(null);
+  const [payMethod, setPayMethod] = useState('CliQ (كليك الأردن)');
+  const [payRef, setPayRef] = useState('');
+  const [payNote, setPayNote] = useState('');
+  const [orderFeedback, setOrderFeedback] = useState('');
+
   const [busyKey, setBusyKey] = useState<string>('');
   const [msg, setMsg] = useState('');
 
@@ -173,6 +201,20 @@ export function StorePage({ initialTab = 'gifts' }: { initialTab?: StoreTabId })
       .catch(() => {});
     apiFetch<{ offers: StoreOfferItem[] }>('/api/store/offers')
       .then((d) => setOffers(d.offers || []))
+      .catch(() => {});
+    apiFetch<{
+      packages: JodCoinPackageItem[];
+      ownedChatPerks?: string[];
+      myOrders?: JodPurchaseOrderItem[];
+    }>('/api/store/jod-packages')
+      .then((d) => {
+        setJodPackages(d.packages || []);
+        setOwnedChatPerks(d.ownedChatPerks || []);
+        setMyJodOrders(d.myOrders || []);
+      })
+      .catch(() => {});
+    apiFetch<{ packages: FirstTenPackageItem[] }>('/api/store/first-ten')
+      .then((d) => setFirstTenPackages(d.packages || []))
       .catch(() => {});
     apiFetch<{
       packages: ProfilePackageItem[];
@@ -237,8 +279,31 @@ export function StorePage({ initialTab = 'gifts' }: { initialTab?: StoreTabId })
 
   const availableIdsCount = useMemo(() => specialIds.filter((s) => s.is_sold === 0).length, [specialIds]);
 
+  const totalFirstTenRemaining = useMemo(
+    () => firstTenPackages.reduce((acc, p) => acc + Math.max(0, p.remaining_slots ?? (p.max_purchases - p.purchases_count)), 0),
+    [firstTenPackages]
+  );
+
   const tabs: TabConfig[] = useMemo(
     () => [
+      {
+        id: 'jod-coins',
+        label: 'شحن العملات (د.أ)',
+        title: 'باقات شراء العملات بالدينار الأردني وامتيازات الدردشة',
+        subtitle: 'باقات الترحيب 500 عملة وباقة 1500 عملة وباقات النخبة بالدينار الأردني مع امتيازات دردشة حصرية فورية عند الاعتماد',
+        accent: '#D4AF37',
+        icon: Banknote,
+        count: jodPackages.length,
+      },
+      {
+        id: 'first-ten',
+        label: 'باقة أول 10 مشتركين',
+        title: 'العرض المؤسّس الحصري — لأول 10 مشتركين بالشراء فقط',
+        subtitle: 'تشمل هدايا تعديل الملف الشخصي، 1500 عملة ذهبية، 1 صندوق رسائل ترحيب، و1 إطار رسائل فاخر مع مقاعد محدودة',
+        accent: '#F59E0B',
+        icon: Flame,
+        count: totalFirstTenRemaining,
+      },
       {
         id: 'gifts',
         label: 'متجر الهدايا',
@@ -358,6 +423,8 @@ export function StorePage({ initialTab = 'gifts' }: { initialTab?: StoreTabId })
       },
     ],
     [
+      jodPackages.length,
+      totalFirstTenRemaining,
       gifts.length,
       standardPackages.length,
       seasonalPackages.length,
@@ -570,7 +637,7 @@ export function StorePage({ initialTab = 'gifts' }: { initialTab?: StoreTabId })
 
         <div className="px-5 py-3.5 border-t border-white/5 bg-[#0F0C09] flex items-center justify-between gap-3">
           <div className="flex items-center gap-1.5 font-mono-nums tabular-nums">
-            <Coins className="w-4 h-4" style={{ color: accent }} />
+            <KheimtnaCoinIcon className="w-4 h-4" />
             <span className="text-base font-extrabold text-[#F5EFE6]">{pkg.price_coins.toLocaleString()}</span>
             <span className="text-[11px] text-[#D9C3A3]">عملة</span>
           </div>
@@ -706,8 +773,8 @@ export function StorePage({ initialTab = 'gifts' }: { initialTab?: StoreTabId })
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           {user && (
-            <div className="px-4 py-2.5 rounded-xl bg-[#14100C] border border-[#D4AF37]/30 flex items-center gap-2">
-              <Coins className="w-4 h-4 text-[#D4AF37]" />
+            <div className="px-4 py-2 rounded-xl bg-[#14100C] border border-[#D4AF37]/30 flex items-center gap-2">
+              <KheimtnaCoinIcon className="w-5 h-5" />
               <span className="text-sm font-extrabold text-[#F5EFE6] font-mono-nums tabular-nums">
                 {user.wallet.balance.toLocaleString()}
               </span>
@@ -726,16 +793,25 @@ export function StorePage({ initialTab = 'gifts' }: { initialTab?: StoreTabId })
           )}
           <button
             type="button"
-            onClick={() =>
-              openQuickOwnerContact(
-                'طلب شراء عملات',
-                'مرحباً شيخ الخيمه، أرغب في شراء عملات لحسابي في خيمتنا. يرجى تزويدي بالباقات وطريقة التحويل.'
-              )
-            }
+            onClick={() => {
+              setTab('first-ten');
+              setMsg('');
+            }}
+            className="px-3.5 py-2.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs font-extrabold hover:bg-amber-500/25 transition flex items-center gap-1.5"
+          >
+            <Flame className="w-4 h-4" />
+            <span>باقة أول 10 مشتركين ({totalFirstTenRemaining})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setTab('jod-coins');
+              setMsg('');
+            }}
             className="px-4 py-2.5 rounded-xl bg-[#D4AF37] text-[#0B0907] text-xs font-extrabold hover:bg-[#E5C158] transition flex items-center gap-1.5"
           >
-            <Crown className="w-4 h-4" />
-            <span>شراء عملات (تواصل مع المالك)</span>
+            <KheimtnaCoinIcon className="w-4 h-4" />
+            <span>شحن العملات (د.أ)</span>
           </button>
         </div>
       </div>
@@ -973,6 +1049,552 @@ export function StorePage({ initialTab = 'gifts' }: { initialTab?: StoreTabId })
         </div>
       )}
 
+      {orderFeedback && (
+        <div className="px-4 py-3 rounded-xl bg-emerald-500/12 border border-emerald-500/35 text-xs text-emerald-200 flex items-center justify-between gap-2">
+          <span>{orderFeedback}</span>
+          <button type="button" onClick={() => setOrderFeedback('')} className="text-emerald-200/70 hover:text-emerald-100">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* JOD COIN PACKAGES TAB */}
+      {tab === 'jod-coins' && (
+        <div className="flex flex-col gap-6">
+          <div className="p-5 rounded-2xl bg-gradient-to-l from-[#D4AF37]/12 via-[#14100C] to-[#14100C] border border-[#D4AF37]/30 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5">
+              <div className="w-12 h-12 rounded-2xl bg-[#D4AF37]/15 border border-[#D4AF37]/35 flex items-center justify-center shrink-0">
+                <KheimtnaCoinIcon className="w-8 h-8" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-[#F5EFE6]">شحن عملات خيمتنا بالدينار الأردني (د.أ)</h3>
+                <p className="text-xs text-[#D9C3A3] mt-1 leading-relaxed">
+                  تشمل باقة الترحيب (500 عملة) وباقة الكرم (1500 عملة) وباقات النخبة — تُرسل الطلبات مباشرة لإدارة الموقع وتُضاف العملات وامتيازات الدردشة المرفقة لحسابك فور الاعتماد.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                openQuickOwnerContact(
+                  'استفسار حول شحن العملات بالدينار الأردني',
+                  'مرحباً شيخ الخيمه، أرغب في الاستفسار عن تفاصيل الدفع لشحن عملات خيمتنا بالدينار الأردني.'
+                )
+              }
+              className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold text-[#F5EFE6] whitespace-nowrap self-start lg:self-auto"
+            >
+              تواصل مباشر مع المالك
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {jodPackages.map((pkg) => {
+              const accent = pkg.accent_color || '#D4AF37';
+              const perks = pkg.chat_perks || [];
+              const totalCoins = Number(pkg.coins_amount || 0) + Number(pkg.bonus_coins || 0);
+              return (
+                <div
+                  key={pkg.id}
+                  className="rounded-2xl bg-[#14100C] border overflow-hidden flex flex-col justify-between transition-transform duration-200 hover:-translate-y-0.5"
+                  style={{ borderColor: hexToRgba(accent, 0.35) }}
+                >
+                  <div className="h-1.5" style={{ backgroundColor: accent }} />
+                  <div className="p-5 flex flex-col gap-3.5 flex-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        {pkg.tag && (
+                          <span
+                            className="inline-block px-2.5 py-0.5 rounded-md text-[10px] font-extrabold mb-1.5"
+                            style={{ backgroundColor: hexToRgba(accent, 0.16), color: accent }}
+                          >
+                            {pkg.tag}
+                          </span>
+                        )}
+                        <h3 className="text-base font-extrabold text-[#F5EFE6]">{pkg.title}</h3>
+                        {pkg.subtitle && <p className="text-xs text-[#D9C3A3] mt-0.5">{pkg.subtitle}</p>}
+                      </div>
+                      <div className="px-3 py-1.5 rounded-xl bg-[#0B0907] border border-white/10 text-center shrink-0">
+                        <p className="text-lg font-black font-mono-nums tabular-nums" style={{ color: accent }}>
+                          {Number(pkg.price_jod).toFixed(2)}
+                        </p>
+                        <p className="text-[10px] font-bold text-[#D9C3A3]">دينار أردني</p>
+                      </div>
+                    </div>
+
+                    <div className="p-3.5 rounded-xl bg-[#0B0907] border border-white/8 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5">
+                        <KheimtnaCoinIcon className="w-7 h-7" />
+                        <div>
+                          <p className="text-base font-black text-[#F5EFE6] font-mono-nums tabular-nums">
+                            {pkg.coins_amount.toLocaleString()} عملة
+                          </p>
+                          {pkg.bonus_coins > 0 && (
+                            <p className="text-[11px] font-bold text-emerald-400 font-mono-nums tabular-nums">
+                              + {pkg.bonus_coins.toLocaleString()} عملة هدية (الإجمالي {totalCoins.toLocaleString()})
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {pkg.description && <p className="text-xs text-[#D9C3A3]/90 leading-relaxed">{pkg.description}</p>}
+
+                    {perks.length > 0 && (
+                      <div className="flex flex-col gap-1.5 pt-1">
+                        <p className="text-[11px] font-bold text-[#D4AF37]">امتيازات الدردشة المرفقة مجاناً:</p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {perks.map((pk) => {
+                            const meta = getChatPerkMeta(pk);
+                            const already = ownedChatPerks.includes(pk);
+                            return (
+                              <span
+                                key={pk}
+                                title={meta?.description || pk}
+                                className="px-2 py-1 rounded-lg text-[11px] font-bold border inline-flex items-center gap-1"
+                                style={{
+                                  backgroundColor: hexToRgba(meta?.color || accent, 0.14),
+                                  borderColor: hexToRgba(meta?.color || accent, 0.35),
+                                  color: '#F5EFE6',
+                                }}
+                              >
+                                <span>{meta?.icon || '✨'}</span>
+                                <span>{meta?.name || pk}</span>
+                                {already && <Check className="w-3 h-3 text-emerald-400" />}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="px-5 py-3.5 border-t border-white/5 bg-[#0F0C09]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!requireLogin()) return;
+                        setOrderFeedback('');
+                        setOrderModal({
+                          type: 'jod_coin',
+                          id: pkg.id,
+                          title: pkg.title,
+                          priceJod: pkg.price_jod,
+                          coinsText: `${totalCoins.toLocaleString()} عملة`,
+                        });
+                      }}
+                      className="w-full py-2.5 rounded-xl text-xs font-extrabold text-[#0B0907] transition hover:brightness-110 flex items-center justify-center gap-2"
+                      style={{ backgroundColor: accent }}
+                    >
+                      <CreditCard className="w-4 h-4" />
+                      <span>اطلب الباقة الآن ({Number(pkg.price_jod).toFixed(2)} د.أ)</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Chat Perks Showcase */}
+          <div className="p-5 rounded-2xl bg-[#14100C] border border-white/10 flex flex-col gap-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-[#F5EFE6]">امتيازات الدردشة في خيمتنا</h3>
+                <p className="text-xs text-[#D9C3A3] mt-0.5">
+                  تُمنح هذه الامتيازات تلقائياً مع باقات الدينار الأردني وباقة أول 10 مشتركين وتظهر فوراً في الدردشة العامة والخاصة
+                </p>
+              </div>
+              <span className="text-xs font-bold text-emerald-400 font-mono-nums tabular-nums">
+                مفعّل لديك: {ownedChatPerks.length} / {CHAT_PERKS_CATALOG.length}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {CHAT_PERKS_CATALOG.map((perk) => {
+                const owned = ownedChatPerks.includes(perk.key);
+                return (
+                  <div
+                    key={perk.key}
+                    className={`p-3.5 rounded-xl border flex items-start gap-3 ${
+                      owned ? 'bg-emerald-500/10 border-emerald-500/40' : 'bg-[#0B0907] border-white/8'
+                    }`}
+                  >
+                    <div
+                      className="w-9 h-9 rounded-lg flex items-center justify-center text-lg shrink-0"
+                      style={{ backgroundColor: hexToRgba(perk.color, 0.18) }}
+                    >
+                      {perk.icon}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <p className="text-xs font-bold text-[#F5EFE6] truncate">{perk.name}</p>
+                        {owned && <span className="text-[10px] font-bold text-emerald-400 shrink-0">مفعّل</span>}
+                      </div>
+                      <p className="text-[11px] text-[#D9C3A3]/85 mt-0.5 leading-relaxed">{perk.description}</p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* My JOD Purchase Orders */}
+          {user && myJodOrders.length > 0 && (
+            <div className="p-5 rounded-2xl bg-[#14100C] border border-white/10 flex flex-col gap-3">
+              <h3 className="text-sm font-bold text-[#F5EFE6]">سجل طلبات الشحن بالدينار الأردني</h3>
+              <div className="flex flex-col divide-y divide-white/8">
+                {myJodOrders.map((ord) => (
+                  <div key={ord.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                    <div>
+                      <p className="font-bold text-[#F5EFE6]">
+                        {ord.title}{' '}
+                        <span className="text-[#D4AF37] font-mono-nums tabular-nums">
+                          ({Number(ord.amount_jod).toFixed(2)} د.أ → {ord.coins_to_grant.toLocaleString()} عملة)
+                        </span>
+                      </p>
+                      <p className="text-[11px] text-[#C8B294] mt-0.5">
+                        الوسيلة: {ord.payment_method}
+                        {ord.payment_reference ? ` · مرجع: ${ord.payment_reference}` : ''} ·{' '}
+                        {new Date(ord.created_at).toLocaleString('ar-SA')}
+                      </p>
+                      {ord.admin_note && <p className="text-[11px] text-amber-300 mt-0.5">ملاحظة الإدارة: {ord.admin_note}</p>}
+                    </div>
+                    <span
+                      className={`px-3 py-1 rounded-lg text-[11px] font-bold self-start sm:self-auto ${
+                        ord.status === 'approved'
+                          ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35'
+                          : ord.status === 'rejected'
+                            ? 'bg-rose-500/15 text-rose-300 border border-rose-500/35'
+                            : 'bg-amber-500/15 text-amber-300 border border-amber-500/35'
+                      }`}
+                    >
+                      {ord.status === 'approved' ? 'معتمد ومُضاف' : ord.status === 'rejected' ? 'مرفوض' : 'قيد المراجعة'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* EXCLUSIVE FIRST 10 BUYERS BUNDLE TAB */}
+      {tab === 'first-ten' && (
+        <div className="flex flex-col gap-5">
+          {firstTenPackages.length === 0 ? (
+            <div className="p-8 rounded-2xl bg-[#14100C] border border-white/10 text-center text-xs text-[#D9C3A3]">
+              لا توجد باقة نشطة لأول 10 مشتركين حالياً.
+            </div>
+          ) : (
+            firstTenPackages.map((ftp) => {
+              const maxP = Math.max(1, Number(ftp.max_purchases || 10));
+              const soldCount = Math.min(maxP, Number(ftp.purchases_count || 0));
+              const remaining = Math.max(0, maxP - soldCount);
+              const pct = Math.min(100, Math.round((soldCount / maxP) * 100));
+              const accent = ftp.accent_color || '#D4AF37';
+              const perks = ftp.chat_perks || [];
+              const isSoldOut = remaining <= 0;
+              const isBusy = busyKey === `ft-${ftp.id}`;
+
+              return (
+                <div
+                  key={ftp.id}
+                  className="rounded-3xl bg-gradient-to-br from-[#1C140B] via-[#14100C] to-[#0D0A07] border-2 overflow-hidden shadow-2xl"
+                  style={{ borderColor: hexToRgba(accent, 0.55) }}
+                >
+                  <div className="h-2" style={{ background: `linear-gradient(90deg, ${accent}, #F59E0B, ${accent})` }} />
+                  <div className="p-6 sm:p-8 flex flex-col gap-6">
+                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                      <div>
+                        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-amber-500/15 border border-amber-500/35 text-amber-300 text-xs font-extrabold mb-2">
+                          <Flame className="w-4 h-4" />
+                          <span>فقط لأول {maxP} مشتركين بالشراء — عرض محدود لا يتكرر</span>
+                        </div>
+                        <h3 className="font-display text-2xl sm:text-3xl font-black text-[#F5EFE6]">{ftp.title}</h3>
+                        {ftp.subtitle && <p className="text-sm text-[#D9C3A3] mt-1">{ftp.subtitle}</p>}
+                      </div>
+
+                      <div className="p-4 rounded-2xl bg-[#0B0907] border border-[#D4AF37]/35 flex items-center gap-4 shrink-0">
+                        <div>
+                          <p className="text-[11px] text-[#D9C3A3]">المقاعد المتبقية</p>
+                          <p className="text-2xl font-black font-mono-nums tabular-nums" style={{ color: isSoldOut ? '#FB7185' : '#34D399' }}>
+                            {remaining} <span className="text-xs font-bold text-[#D9C3A3]">/ {maxP}</span>
+                          </p>
+                        </div>
+                        <div className="w-px h-10 bg-white/10" />
+                        <div>
+                          <p className="text-[11px] text-[#D9C3A3]">السعر بالدينار</p>
+                          <p className="text-2xl font-black text-[#D4AF37] font-mono-nums tabular-nums">
+                            {Number(ftp.price_jod).toFixed(2)} <span className="text-xs">د.أ</span>
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Progress bar */}
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-[#D9C3A3]">نسبة الحجز ({soldCount} تم شراؤها)</span>
+                        <span className="font-mono-nums tabular-nums font-bold text-amber-300">{pct}%</span>
+                      </div>
+                      <div className="h-2.5 rounded-full bg-white/10 overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all duration-500"
+                          style={{ width: `${pct}%`, background: `linear-gradient(90deg, ${accent}, #F59E0B)` }}
+                        />
+                      </div>
+                    </div>
+
+                    {ftp.description && <p className="text-xs sm:text-sm text-[#F5EFE6]/90 leading-relaxed">{ftp.description}</p>}
+
+                    {/* Explicit 4-part Included Rewards Checklist */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                      <div className="p-4 rounded-2xl bg-[#0B0907] border border-violet-500/30 flex items-start gap-3">
+                        <Award className="w-5 h-5 text-violet-400 shrink-0 mt-0.5" />
+                        <div>
+                          <p className="text-xs font-extrabold text-[#F5EFE6]">هدايا تعديل الملف الشخصي</p>
+                          <p className="text-[11px] text-[#D9C3A3] mt-0.5">
+                            {ftp.free_cover_grant} تغييرات غلاف مجانية + إطار الماس وفتح رفع الصورة المخصصة ورتبة {ftp.profile_tier_grant}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="p-4 rounded-2xl bg-[#0B0907] border border-[#D4AF37]/35 flex items-start gap-3">
+                        <KheimtnaCoinIcon className="w-6 h-6 shrink-0 mt-0.5" />
+                        <div>
+                          <p className="text-xs font-extrabold text-[#F5EFE6]">
+                            {ftp.coins_reward.toLocaleString()} عملة ذهبية
+                          </p>
+                          <p className="text-[11px] text-[#D9C3A3] mt-0.5">تُضاف فوراً لمحفظتك في خيمتنا</p>
+                        </div>
+                      </div>
+
+                      <div className="p-4 rounded-2xl bg-[#0B0907] border border-orange-500/30 flex items-start gap-3">
+                        <DoorOpen className="w-5 h-5 text-orange-400 shrink-0 mt-0.5" />
+                        <div>
+                          <p className="text-xs font-extrabold text-[#F5EFE6]">
+                            {ftp.entry_pack_count} صندوق رسائل ترحيب
+                          </p>
+                          <p className="text-[11px] text-[#D9C3A3] mt-0.5">تشريف دخول ملكي وتفعيل فوري عند دخول الغرف</p>
+                        </div>
+                      </div>
+
+                      <div className="p-4 rounded-2xl bg-[#0B0907] border border-cyan-500/30 flex items-start gap-3">
+                        <Frame className="w-5 h-5 text-cyan-400 shrink-0 mt-0.5" />
+                        <div>
+                          <p className="text-xs font-extrabold text-[#F5EFE6]">
+                            {ftp.chat_frame_count} إطار رسائل فاخر
+                          </p>
+                          <p className="text-[11px] text-[#D9C3A3] mt-0.5">إطار مميز لرسائلك في الدردشة العامة والخاصة</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {perks.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-bold text-[#D4AF37]">امتيازات إضافية مشمولة:</span>
+                        {perks.map((pk) => {
+                          const meta = getChatPerkMeta(pk);
+                          return (
+                            <span
+                              key={pk}
+                              className="px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-xs font-semibold text-[#F5EFE6] inline-flex items-center gap-1"
+                            >
+                              <span>{meta?.icon || '✨'}</span>
+                              <span>{meta?.name || pk}</span>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Purchase Actions */}
+                    <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
+                      {ftp.purchased_by_me ? (
+                        <div className="px-5 py-3 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs font-extrabold flex items-center gap-2">
+                          <Check className="w-4 h-4" />
+                          <span>أنت من أوائل المشتركين! تم تفعيل الباقة بنجاح (مقعدك #{ftp.my_slot_number})</span>
+                        </div>
+                      ) : isSoldOut ? (
+                        <div className="px-5 py-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-300 text-xs font-extrabold flex items-center gap-2">
+                          <Lock className="w-4 h-4" />
+                          <span>نفدت المقاعد الـ {maxP} المخصصة لهذه الباقة الحصرية</span>
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!requireLogin()) return;
+                              setOrderFeedback('');
+                              setOrderModal({
+                                type: 'first_ten',
+                                id: ftp.id,
+                                title: ftp.title,
+                                priceJod: ftp.price_jod,
+                                coinsText: `${ftp.coins_reward.toLocaleString()} عملة + هدايا الملف + صندوق ترحيب + إطار`,
+                              });
+                            }}
+                            className="px-6 py-3 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-[#0B0907] text-xs font-black transition flex items-center gap-2"
+                          >
+                            <CreditCard className="w-4 h-4" />
+                            <span>حجز وشراء بالدينار ({Number(ftp.price_jod).toFixed(2)} د.أ)</span>
+                          </button>
+
+                          {ftp.price_coins > 0 && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => {
+                                if (!requireLogin()) return;
+                                runAction(`ft-${ftp.id}`, async () => {
+                                  const res = await apiFetch<{ slotNumber: number }>(`/api/store/first-ten/${ftp.id}/buy`, {
+                                    method: 'POST',
+                                  });
+                                  await refreshAuth();
+                                  await loadAll();
+                                  pushCelebration({
+                                    kind: 'level',
+                                    title: `مبارك! حصلت على المقعد #${res.slotNumber}`,
+                                    subtitle: 'تم تفعيل هدايا الملف، 1500 عملة، صندوق الترحيب وإطار الدردشة.',
+                                  });
+                                });
+                              }}
+                              className="px-5 py-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/45 text-amber-200 text-xs font-extrabold transition flex items-center gap-2 disabled:opacity-50"
+                            >
+                              <KheimtnaCoinIcon className="w-4 h-4" />
+                              <span>
+                                {isBusy ? 'جاري التفعيل...' : `شراء مباشر بالعملات (${ftp.price_coins.toLocaleString()} عملة)`}
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      <span className="text-[11px] text-[#D9C3A3] flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5 text-[#D4AF37]" />
+                        تُغلق الباقة تلقائياً فور اكتمال {maxP} مشترين
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {/* JOD PURCHASE ORDER MODAL */}
+      {orderModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setOrderModal(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-[#14100C] border border-[#D4AF37]/40 p-5 flex flex-col gap-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2 pb-3 border-b border-white/10">
+              <div>
+                <h3 className="text-base font-extrabold text-[#F5EFE6]">تأكيد طلب الشراء بالدينار الأردني</h3>
+                <p className="text-xs text-[#D9C3A3] mt-0.5">{orderModal.title}</p>
+              </div>
+              <button type="button" onClick={() => setOrderModal(null)} className="text-[#D9C3A3] hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-[#0B0907] border border-[#D4AF37]/25 flex items-center justify-between text-xs">
+              <span className="text-[#D9C3A3]">القيمة المطلوبة:</span>
+              <span className="text-base font-black text-[#D4AF37] font-mono-nums tabular-nums">
+                {Number(orderModal.priceJod).toFixed(2)} دينار أردني
+              </span>
+            </div>
+
+            <div className="flex flex-col gap-2.5 text-xs">
+              <label className="flex flex-col gap-1">
+                <span className="font-bold text-[#D9C3A3]">طريقة التحويل / الدفع</span>
+                <select
+                  value={payMethod}
+                  onChange={(e) => setPayMethod(e.target.value)}
+                  className="px-3 py-2.5 rounded-xl bg-[#0B0907] border border-white/15 text-[#F5EFE6]"
+                >
+                  <option value="CliQ (كليك الأردن)">CliQ (كليك الأردن)</option>
+                  <option value="Zain Cash (زين كاش)">Zain Cash (زين كاش)</option>
+                  <option value="Orange Money">Orange Money</option>
+                  <option value="تحويل بنكي أردني">تحويل بنكي أردني</option>
+                  <option value="تواصل مباشر مع المالك">تواصل مباشر مع المالك</option>
+                </select>
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="font-bold text-[#D9C3A3]">رقم المرجع / اسم المحوّل (اختياري)</span>
+                <input
+                  type="text"
+                  value={payRef}
+                  onChange={(e) => setPayRef(e.target.value)}
+                  placeholder="مثال: اسم حساب CliQ أو رقم الحوالة"
+                  className="px-3 py-2.5 rounded-xl bg-[#0B0907] border border-white/15 text-[#F5EFE6] placeholder:text-[#D9C3A3]/45"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="font-bold text-[#D9C3A3]">ملاحظة للإدارة (اختياري)</span>
+                <textarea
+                  rows={2}
+                  value={payNote}
+                  onChange={(e) => setPayNote(e.target.value)}
+                  placeholder="أي تفاصيل إضافية..."
+                  className="px-3 py-2 rounded-xl bg-[#0B0907] border border-white/15 text-[#F5EFE6] placeholder:text-[#D9C3A3]/45"
+                />
+              </label>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setOrderModal(null)}
+                className="px-4 py-2 rounded-xl bg-white/10 text-xs font-bold text-[#D9C3A3] hover:text-white"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                disabled={busyKey === 'jod-order'}
+                onClick={() => {
+                  const target = orderModal;
+                  runAction('jod-order', async () => {
+                    const url =
+                      target.type === 'first_ten'
+                        ? `/api/store/first-ten/${target.id}/order`
+                        : `/api/store/jod-packages/${target.id}/order`;
+                    await apiFetch(url, {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        payment_method: payMethod,
+                        payment_reference: payRef.trim(),
+                        user_note: payNote.trim(),
+                      }),
+                    });
+                    setOrderModal(null);
+                    setPayRef('');
+                    setPayNote('');
+                    await loadAll();
+                    setOrderFeedback(`تم إرسال طلب شراء "${target.title}" بنجاح! سيصلك إشعار وتُفعّل العملات والامتيازات فور اعتماد الإدارة.`);
+                    pushCelebration({
+                      kind: 'badge',
+                      title: 'تم استلام طلب الشحن بالدينار',
+                      subtitle: `تم رفع طلب "${target.title}" لمراجعة الإدارة.`,
+                    });
+                  });
+                }}
+                className="px-5 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#E5C158] text-[#0B0907] text-xs font-black disabled:opacity-50"
+              >
+                {busyKey === 'jod-order' ? 'جاري الإرسال...' : 'إرسال الطلب للإدارة'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* 1. GIFTS TAB */}
       {tab === 'gifts' && (
         <div className="flex flex-col gap-5">
@@ -1072,7 +1694,7 @@ export function StorePage({ initialTab = 'gifts' }: { initialTab?: StoreTabId })
 
                   <div className="pt-3 border-t border-white/5 flex flex-col gap-2">
                     <div className="flex items-center justify-center gap-1 font-mono-nums tabular-nums text-xs">
-                      <Coins className="w-3.5 h-3.5 text-amber-400" />
+                      <KheimtnaCoinIcon className="w-4 h-4" />
                       <span className="font-extrabold text-[#F5EFE6]">{total.toLocaleString()}</span>
                       <span className="text-[#D9C3A3]">عملة</span>
                     </div>
@@ -1158,7 +1780,7 @@ export function StorePage({ initialTab = 'gifts' }: { initialTab?: StoreTabId })
 
                 <div className="pt-3.5 border-t border-white/5 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1 font-mono-nums tabular-nums text-xs">
-                    <Coins className="w-3.5 h-3.5" style={{ color: accent }} />
+                    <KheimtnaCoinIcon className="w-4 h-4" />
                     <span className="font-extrabold text-[#F5EFE6]">{pf.price_coins.toLocaleString()}</span>
                   </div>
                   {pf.owned ? (
@@ -1242,7 +1864,7 @@ export function StorePage({ initialTab = 'gifts' }: { initialTab?: StoreTabId })
                   </div>
                   <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/5">
                     <span className="text-xs font-mono-nums tabular-nums font-extrabold text-[#F5EFE6] flex items-center gap-1">
-                      <Coins className="w-3.5 h-3.5" style={{ color: accent }} />
+                      <KheimtnaCoinIcon className="w-4 h-4" />
                       {av.price_coins.toLocaleString()}
                     </span>
                     {av.owned ? (
@@ -1327,7 +1949,7 @@ export function StorePage({ initialTab = 'gifts' }: { initialTab?: StoreTabId })
                 </div>
                 <div className="pt-3.5 border-t border-white/5 flex items-center justify-between">
                   <span className="text-sm font-mono-nums tabular-nums font-extrabold text-[#F5EFE6] flex items-center gap-1.5">
-                    <Coins className="w-4 h-4" style={{ color: accent }} />
+                    <KheimtnaCoinIcon className="w-4 h-4" />
                     {fr.price_coins.toLocaleString()}
                   </span>
                   <button
@@ -1402,7 +2024,7 @@ export function StorePage({ initialTab = 'gifts' }: { initialTab?: StoreTabId })
 
                 <div className="pt-3.5 border-t border-white/5 flex items-center justify-between">
                   <span className="text-sm font-mono-nums tabular-nums font-extrabold text-[#F5EFE6] flex items-center gap-1.5">
-                    <Coins className="w-4 h-4" style={{ color: accent }} />
+                    <KheimtnaCoinIcon className="w-4 h-4" />
                     {ep.price_coins.toLocaleString()}
                   </span>
                   {ep.owned ? (
@@ -1700,7 +2322,7 @@ export function StorePage({ initialTab = 'gifts' }: { initialTab?: StoreTabId })
                   </div>
                   <div className="pt-3.5 border-t border-white/5 flex items-center justify-between">
                     <span className="text-sm font-mono-nums tabular-nums font-extrabold text-[#F5EFE6] flex items-center gap-1.5">
-                      <Coins className="w-4 h-4" style={{ color: accent }} />
+                      <KheimtnaCoinIcon className="w-4 h-4" />
                       {pack.price_coins.toLocaleString()}
                     </span>
                     <button

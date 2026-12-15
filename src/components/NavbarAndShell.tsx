@@ -3,7 +3,6 @@ import {
   Award,
   Ban,
   Bell,
-  Coins,
   Compass,
   Crown,
   FileText,
@@ -36,9 +35,11 @@ import {
   MicOff,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { KheimtnaCoinIcon } from './KheimtnaCoinIcon';
 import { getFlagMeta } from '../utils/flags';
 import { QuickPmBox } from './QuickPmBox';
 import { ProfileTierBadge, SapphireAvatar } from './SapphireAvatar';
+import { PWAInstallButton } from './PWAInstallButton';
 import type { PageId } from '../types/kheimtna';
 
 export function KheimtnaLogo({ className = '', name = 'خيمتنا' }: { className?: string; name?: string }) {
@@ -238,6 +239,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           دخول المنصة
         </button>
       )}
+      {!compactMode && <PWAInstallButton className="hidden sm:inline-flex" />}
       <button
         onClick={() => setDrawerOpen(true)}
         className="min-h-[36px] min-w-[36px] sm:min-h-[38px] sm:min-w-[38px] flex items-center justify-center rounded-lg border border-[#D4AF37]/25 text-[#F5EFE6] hover:bg-[#D4AF37]/10 transition-colors"
@@ -884,6 +886,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               )}
             </div>
 
+            <PWAInstallButton fullWidth alwaysShowGuideFallback />
+
             <DrawerGroup title="التجربة والمجتمع">
               <DrawerItem icon={<Home className="w-4 h-4" />} label="الصفحة الرئيسية" active={page === 'hero'} onClick={() => go('hero')} />
               <DrawerItem
@@ -916,13 +920,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <DrawerItem icon={<Users className="w-4 h-4" />} label="الأصدقاء والحظر" active={page === 'friends'} onClick={() => go('friends')} />
                 <DrawerItem icon={<Mail className="w-4 h-4" />} label="الرسائل الخاصة" active={page === 'pm'} onClick={() => go('pm')} />
                 <DrawerItem
-                  icon={<Coins className="w-4 h-4 text-[#D4AF37]" />}
-                  label="شراء العملات (عبر المالك)"
+                  icon={<KheimtnaCoinIcon className="w-4 h-4" />}
+                  label="شحن العملات والباقات"
                   active={false}
-                  onClick={() => {
-                    setDrawerOpen(false);
-                    openQuickOwnerContact('طلب شراء عملات', 'مرحباً شيخ الخيمه، أرغب في شراء عملات لحسابي. يرجى تزويدي بالتفاصيل والباقات المتاحة.');
-                  }}
+                  onClick={() => go('store')}
                 />
                 <DrawerItem icon={<Headphones className="w-4 h-4" />} label="التواصل مع الإدارة" active={page === 'contact-admin'} onClick={() => go('contact-admin')} />
                 <DrawerItem icon={<Bell className="w-4 h-4" />} label="الإشعارات" active={page === 'notifications'} onClick={() => go('notifications')} />
