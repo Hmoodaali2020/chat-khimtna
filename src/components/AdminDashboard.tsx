@@ -6,7 +6,6 @@ import {
   Check,
   CheckCircle2,
   Clock,
-  Coins,
   Compass,
   Copy,
   Crown,
@@ -31,6 +30,7 @@ import {
   Shield,
   ShieldAlert,
   ShoppingBag,
+  Smartphone,
   Sparkles,
   Star,
   Trash2,
@@ -43,6 +43,15 @@ import {
 import { useApp } from '../context/AppContext';
 import { apiFetch, getAuthToken } from '../lib/api';
 import { getPublicOrigin } from '../lib/routes';
+import { KheimtnaCoinIcon } from './KheimtnaCoinIcon';
+import {
+  CHAT_BACKDROP_PRESETS,
+  ChatBoxBackdrop,
+  DEFAULT_CHAT_BG_COLOR,
+  DEFAULT_CHAT_BG_IMAGE,
+  DEFAULT_CHAT_BG_OPACITY,
+  isLightBackgroundHex,
+} from './ChatBoxBackdrop';
 import { HERO_ANIMATED_SCENE_OPTIONS, resolveHeroArtType } from './HeroAnimatedScenes';
 import { RadioPage } from './RadioPage';
 import { AdminStoreManager } from './AdminStoreManager';
@@ -228,6 +237,15 @@ function OverviewTab({
   const [dailyXpCap, setDailyXpCap] = useState(siteSettings.daily_xp_cap || '500');
   const [roomBgEnabled, setRoomBgEnabled] = useState(siteSettings.room_backgrounds_enabled !== 'false');
   const [roomBgOpacity, setRoomBgOpacity] = useState(siteSettings.room_background_opacity || '28');
+  const [pubChatBgEnabled, setPubChatBgEnabled] = useState(siteSettings.public_chat_bg_enabled !== 'false');
+  const [pubChatBgColor, setPubChatBgColor] = useState(siteSettings.public_chat_bg_color || DEFAULT_CHAT_BG_COLOR);
+  const [pubChatBgImage, setPubChatBgImage] = useState(siteSettings.public_chat_bg_image ?? DEFAULT_CHAT_BG_IMAGE);
+  const [pubChatBgOpacity, setPubChatBgOpacity] = useState(siteSettings.public_chat_bg_opacity ?? String(DEFAULT_CHAT_BG_OPACITY));
+  const [privChatBgEnabled, setPrivChatBgEnabled] = useState(siteSettings.private_chat_bg_enabled !== 'false');
+  const [privChatBgColor, setPrivChatBgColor] = useState(siteSettings.private_chat_bg_color || DEFAULT_CHAT_BG_COLOR);
+  const [privChatBgImage, setPrivChatBgImage] = useState(siteSettings.private_chat_bg_image ?? DEFAULT_CHAT_BG_IMAGE);
+  const [privChatBgOpacity, setPrivChatBgOpacity] = useState(siteSettings.private_chat_bg_opacity ?? String(DEFAULT_CHAT_BG_OPACITY));
+  const [uploadingChatBgFor, setUploadingChatBgFor] = useState<'public' | 'private' | null>(null);
   const [publicSiteUrl, setPublicSiteUrl] = useState(siteSettings.public_site_url || '');
   const [dbInfo, setDbInfo] = useState<{
     engine: string;
@@ -239,6 +257,8 @@ function OverviewTab({
     totalMessages: number;
   } | null>(null);
   const [copiedLiveUrl, setCopiedLiveUrl] = useState(false);
+  const [pendingRestoreFile, setPendingRestoreFile] = useState<File | null>(null);
+  const [restoringDb, setRestoringDb] = useState(false);
 
   const liveMultiDeviceUrl = getPublicOrigin({ ...siteSettings, public_site_url: publicSiteUrl });
 
@@ -254,8 +274,39 @@ function OverviewTab({
     setDailyXpCap(siteSettings.daily_xp_cap ?? '500');
     setRoomBgEnabled(siteSettings.room_backgrounds_enabled !== 'false');
     setRoomBgOpacity(siteSettings.room_background_opacity ?? '28');
+    setPubChatBgEnabled(siteSettings.public_chat_bg_enabled !== 'false');
+    setPubChatBgColor(siteSettings.public_chat_bg_color || DEFAULT_CHAT_BG_COLOR);
+    setPubChatBgImage(siteSettings.public_chat_bg_image ?? DEFAULT_CHAT_BG_IMAGE);
+    setPubChatBgOpacity(siteSettings.public_chat_bg_opacity ?? String(DEFAULT_CHAT_BG_OPACITY));
+    setPrivChatBgEnabled(siteSettings.private_chat_bg_enabled !== 'false');
+    setPrivChatBgColor(siteSettings.private_chat_bg_color || DEFAULT_CHAT_BG_COLOR);
+    setPrivChatBgImage(siteSettings.private_chat_bg_image ?? DEFAULT_CHAT_BG_IMAGE);
+    setPrivChatBgOpacity(siteSettings.private_chat_bg_opacity ?? String(DEFAULT_CHAT_BG_OPACITY));
     setPublicSiteUrl(siteSettings.public_site_url || '');
   }, [siteSettings]);
+
+  const handleChatBgUpload = async (target: 'public' | 'private', file: File) => {
+    setUploadingChatBgFor(target);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const token = getAuthToken();
+      const resp = await fetch('/api/admin/chat-backgrounds/upload', {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: form,
+      });
+      const data = (await resp.json()) as { url?: string; error?: string };
+      if (!resp.ok || !data.url) throw new Error(data.error || 'فشل رفع الصورة');
+      if (target === 'public') setPubChatBgImage(data.url);
+      else setPrivChatBgImage(data.url);
+      notify({ kind: 'info', title: 'تم رفع خلفية الصندوق', subtitle: 'اضغط "حفظ خلفيات الرسائل" لتطبيقها على جميع الأعضاء.' });
+    } catch (err) {
+      notify({ kind: 'info', title: 'تعذر الرفع', subtitle: (err as Error).message });
+    } finally {
+      setUploadingChatBgFor(null);
+    }
+  };
 
   useEffect(() => {
     apiFetch<typeof data>(`/api/admin/overview?period=${period}`).then(setData).catch(() => {});
@@ -472,6 +523,244 @@ function OverviewTab({
             حفظ وتفعيل جميع الإعدادات
           </button>
 
+          {/* Public & Private Message Box Backgrounds Control */}
+          <div className="pt-5 mt-2 border-t border-[#D4AF37]/15 flex flex-col gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm sm:text-base font-bold text-[#F5EFE6] flex items-center gap-2">
+                  <ImageIcon className="w-4 h-4 text-[#D4AF37]" />
+                  <span>التحكم بخلفيات صندوق الرسائل العامة والخاصة</span>
+                </h3>
+                <p className="text-[11px] text-[#D9C3A3] mt-0.5">
+                  اضبط لون الخلفية (الافتراضي: أبيض ناصع) وصورة الخيمة الشفافة ودرجة شفافيتها لكل من الدردشة العامة والرسائل الخاصة.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setPrivChatBgEnabled(pubChatBgEnabled);
+                  setPrivChatBgColor(pubChatBgColor);
+                  setPrivChatBgImage(pubChatBgImage);
+                  setPrivChatBgOpacity(pubChatBgOpacity);
+                  notify({ kind: 'info', title: 'تمت المزامنة', subtitle: 'تم نسخ إعدادات صندوق الرسائل العامة إلى الخاصة.' });
+                }}
+                className="px-3 py-1.5 rounded-xl bg-white/5 border border-[#D4AF37]/30 text-[11px] font-bold text-[#D4AF37] hover:bg-[#D4AF37]/10 shrink-0"
+              >
+                نسخ إعدادات العامة إلى الخاصة
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {(
+                [
+                  {
+                    key: 'public' as const,
+                    title: 'صندوق الرسائل العامة (الغرف)',
+                    enabled: pubChatBgEnabled,
+                    setEnabled: setPubChatBgEnabled,
+                    color: pubChatBgColor,
+                    setColor: setPubChatBgColor,
+                    image: pubChatBgImage,
+                    setImage: setPubChatBgImage,
+                    opacity: pubChatBgOpacity,
+                    setOpacity: setPubChatBgOpacity,
+                  },
+                  {
+                    key: 'private' as const,
+                    title: 'صندوق الرسائل الخاصة (المحادثات الفردية)',
+                    enabled: privChatBgEnabled,
+                    setEnabled: setPrivChatBgEnabled,
+                    color: privChatBgColor,
+                    setColor: setPrivChatBgColor,
+                    image: privChatBgImage,
+                    setImage: setPrivChatBgImage,
+                    opacity: privChatBgOpacity,
+                    setOpacity: setPrivChatBgOpacity,
+                  },
+                ] as const
+              ).map((cfg) => {
+                const isLightPrev = isLightBackgroundHex(cfg.color);
+                return (
+                  <div key={cfg.key} className="p-4 rounded-xl bg-[#0B0907] border border-[#D4AF37]/25 flex flex-col gap-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[#F5EFE6]">{cfg.title}</span>
+                      <label className="flex items-center gap-1.5 text-[11px] text-[#D9C3A3] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={cfg.enabled}
+                          onChange={(e) => cfg.setEnabled(e.target.checked)}
+                        />
+                        <span>إظهار خلفية الخيمة</span>
+                      </label>
+                    </div>
+
+                    {/* Live Preview */}
+                    <div className="relative h-28 rounded-xl border border-[#D4AF37]/35 overflow-hidden p-3 flex flex-col justify-center gap-1.5">
+                      <ChatBoxBackdrop
+                        bgColor={cfg.color}
+                        bgImage={cfg.image}
+                        opacityPercent={Number(cfg.opacity || 16)}
+                        enabled={cfg.enabled}
+                        compact
+                      />
+                      <div
+                        className={`relative z-10 w-fit max-w-[85%] px-3 py-1.5 rounded-xl text-[11px] border shadow-sm ${
+                          isLightPrev
+                            ? 'bg-[#FFF8E6]/95 border-[#D4AF37]/55 text-[#1E1812]'
+                            : 'bg-[#1F1A10]/90 border-[#D4AF37]/40 text-[#F5EFE6]'
+                        }`}
+                      >
+                        <strong className={isLightPrev ? 'text-[#8B5E00]' : 'text-[#D4AF37]'}>شيخ الخيمه:</strong> أهلاً بكم في خيمتنا! ⛺
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                      <span className="text-[#D9C3A3]">لون الصندوق:</span>
+                      <input
+                        type="color"
+                        value={cfg.color}
+                        onChange={(e) => cfg.setColor(e.target.value.toUpperCase())}
+                        className="w-8 h-7 rounded cursor-pointer border border-white/20 bg-transparent"
+                      />
+                      {[
+                        { label: 'أبيض', hex: '#FFFFFF' },
+                        { label: 'عاجي', hex: '#FAF7F2' },
+                        { label: 'ذهبي فاتح', hex: '#FFFBEB' },
+                        { label: 'ليلي', hex: '#120E0A' },
+                      ].map((sw) => (
+                        <button
+                          key={sw.hex}
+                          type="button"
+                          onClick={() => cfg.setColor(sw.hex)}
+                          className={`px-2 py-1 rounded-lg border text-[10px] font-bold ${
+                            cfg.color.toUpperCase() === sw.hex
+                              ? 'border-[#D4AF37] bg-[#D4AF37]/20 text-[#F5EFE6]'
+                              : 'border-white/15 bg-white/5 text-[#D9C3A3]'
+                          }`}
+                        >
+                          {sw.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-col gap-1.5 text-[11px]">
+                      <span className="text-[#D9C3A3]">صورة الخيمة / الخلفية:</span>
+                      <select
+                        value={CHAT_BACKDROP_PRESETS.some((p) => p.url === cfg.image) ? cfg.image : '__custom__'}
+                        onChange={(e) => {
+                          if (e.target.value !== '__custom__') cfg.setImage(e.target.value);
+                        }}
+                        className="px-3 py-2 rounded-xl bg-[#14100C] border border-[#D4AF37]/25 text-xs text-[#F5EFE6]"
+                      >
+                        {CHAT_BACKDROP_PRESETS.map((p) => (
+                          <option key={p.url} value={p.url}>
+                            {p.label}
+                          </option>
+                        ))}
+                        {!CHAT_BACKDROP_PRESETS.some((p) => p.url === cfg.image) && (
+                          <option value="__custom__">صورة مرفوعة مخصصة</option>
+                        )}
+                      </select>
+                      <div className="flex items-center gap-2">
+                        <label className="px-3 py-1.5 rounded-lg bg-[#D4AF37]/15 border border-[#D4AF37]/35 text-[#D4AF37] font-bold cursor-pointer inline-flex items-center gap-1.5 hover:bg-[#D4AF37]/25">
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>{uploadingChatBgFor === cfg.key ? 'جاري الرفع...' : 'رفع صورة من جهازك'}</span>
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp,image/gif"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) handleChatBgUpload(cfg.key, file);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    <label className="flex flex-col gap-1 text-[11px] text-[#D9C3A3]">
+                      <span>درجة شفافية الخيمة داخل الصندوق ({cfg.opacity}%):</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={65}
+                        value={cfg.opacity}
+                        onChange={(e) => cfg.setOpacity(e.target.value)}
+                        className="accent-[#D4AF37] cursor-pointer"
+                      />
+                    </label>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={async () => {
+                  await apiFetch('/api/admin/settings', {
+                    method: 'PATCH',
+                    body: JSON.stringify({
+                      public_chat_bg_enabled: String(pubChatBgEnabled),
+                      public_chat_bg_color: pubChatBgColor,
+                      public_chat_bg_image: pubChatBgImage,
+                      public_chat_bg_opacity: String(pubChatBgOpacity),
+                      private_chat_bg_enabled: String(privChatBgEnabled),
+                      private_chat_bg_color: privChatBgColor,
+                      private_chat_bg_image: privChatBgImage,
+                      private_chat_bg_opacity: String(privChatBgOpacity),
+                    }),
+                  });
+                  await refreshStatus();
+                  notify({
+                    kind: 'info',
+                    title: 'تم تحديث خلفيات الرسائل العامة والخاصة',
+                    subtitle: 'تم تطبيق التعديلات فوراً على جميع الغرف وصناديق الخاص.',
+                  });
+                }}
+                className="px-5 py-2.5 rounded-xl bg-[#D4AF37] text-[#0B0907] text-xs font-bold hover:bg-[#E5C158]"
+              >
+                حفظ وتطبيق خلفيات الرسائل
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  setPubChatBgEnabled(true);
+                  setPubChatBgColor(DEFAULT_CHAT_BG_COLOR);
+                  setPubChatBgImage(DEFAULT_CHAT_BG_IMAGE);
+                  setPubChatBgOpacity(String(DEFAULT_CHAT_BG_OPACITY));
+                  setPrivChatBgEnabled(true);
+                  setPrivChatBgColor(DEFAULT_CHAT_BG_COLOR);
+                  setPrivChatBgImage(DEFAULT_CHAT_BG_IMAGE);
+                  setPrivChatBgOpacity(String(DEFAULT_CHAT_BG_OPACITY));
+                  await apiFetch('/api/admin/settings', {
+                    method: 'PATCH',
+                    body: JSON.stringify({
+                      public_chat_bg_enabled: 'true',
+                      public_chat_bg_color: DEFAULT_CHAT_BG_COLOR,
+                      public_chat_bg_image: DEFAULT_CHAT_BG_IMAGE,
+                      public_chat_bg_opacity: String(DEFAULT_CHAT_BG_OPACITY),
+                      private_chat_bg_enabled: 'true',
+                      private_chat_bg_color: DEFAULT_CHAT_BG_COLOR,
+                      private_chat_bg_image: DEFAULT_CHAT_BG_IMAGE,
+                      private_chat_bg_opacity: String(DEFAULT_CHAT_BG_OPACITY),
+                    }),
+                  });
+                  await refreshStatus();
+                  notify({
+                    kind: 'info',
+                    title: 'تمت استعادة الخلفية البيضاء بالخيمة الشفافة',
+                    subtitle: 'تم الرجوع إلى الإعداد الافتراضي.',
+                  });
+                }}
+                className="px-4 py-2.5 rounded-xl bg-white/5 border border-white/15 text-xs font-bold text-[#D9C3A3] hover:text-[#F5EFE6]"
+              >
+                استعادة الأبيض + الخيمة الشفافة
+              </button>
+            </div>
+          </div>
+
           {/* Real SQLite Database Status + Hot Backup + Live Multi-Device Link + Source ZIP */}
           <div className="pt-5 mt-2 border-t border-[#D4AF37]/15 flex flex-col gap-4">
             <div className="p-4 rounded-xl bg-[#0B0907] border border-[#D4AF37]/25 flex flex-col gap-3">
@@ -519,6 +808,20 @@ function OverviewTab({
                   <Database className="w-4 h-4" />
                   <span>تحميل قاعدة البيانات (.db)</span>
                 </button>
+                <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-500/15 border border-amber-400/45 text-amber-300 hover:bg-amber-500/25 text-xs font-bold transition-colors cursor-pointer">
+                  <Upload className="w-4 h-4" />
+                  <span>رفع واستعادة قاعدة بيانات (.db)</span>
+                  <input
+                    type="file"
+                    accept=".db,.sqlite,.sqlite3"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0] || null;
+                      e.target.value = '';
+                      if (file) setPendingRestoreFile(file);
+                    }}
+                  />
+                </label>
                 <button
                   type="button"
                   onClick={async () => {
@@ -548,6 +851,59 @@ function OverviewTab({
                   <span>تحميل السورس كود الكامل (ZIP)</span>
                 </button>
               </div>
+              {pendingRestoreFile && (
+                <div className="p-3 rounded-xl bg-amber-950/50 border border-amber-400/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="text-xs text-amber-100 leading-relaxed">
+                    <strong>تأكيد استبدال قاعدة البيانات:</strong> سيتم استبدال القاعدة الحالية بالملف{' '}
+                    <span dir="ltr" className="font-mono-nums text-[#FDE047]">{pendingRestoreFile.name}</span>{' '}
+                    ({(pendingRestoreFile.size / (1024 * 1024)).toFixed(2)} MB) ثم إعادة تشغيل الخادم تلقائياً خلال ثوانٍ.
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={restoringDb}
+                      onClick={async () => {
+                        const token = getAuthToken();
+                        if (!token || !pendingRestoreFile) return;
+                        setRestoringDb(true);
+                        try {
+                          const form = new FormData();
+                          form.append('database', pendingRestoreFile);
+                          const resp = await fetch('/api/admin/database/restore', {
+                            method: 'POST',
+                            headers: { Authorization: `Bearer ${token}` },
+                            body: form,
+                          });
+                          const out = (await resp.json()) as { message?: string; error?: string };
+                          if (!resp.ok) throw new Error(out.error || 'تعذر رفع قاعدة البيانات');
+                          notify({
+                            kind: 'info',
+                            title: 'تمت الاستعادة بنجاح',
+                            subtitle: out.message || 'سيتم تحديث الصفحة خلال ثوانٍ...',
+                          });
+                          setPendingRestoreFile(null);
+                          window.setTimeout(() => window.location.reload(), 3500);
+                        } catch (err) {
+                          notify({ kind: 'info', title: 'فشلت الاستعادة', subtitle: (err as Error).message });
+                        } finally {
+                          setRestoringDb(false);
+                        }
+                      }}
+                      className="px-3.5 py-1.5 rounded-lg bg-[#D4AF37] text-[#0B0907] text-xs font-extrabold hover:brightness-105 disabled:opacity-60"
+                    >
+                      {restoringDb ? 'جاري الرفع والتفعيل...' : 'تأكيد الرفع الآن'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={restoringDb}
+                      onClick={() => setPendingRestoreFile(null)}
+                      className="px-3 py-1.5 rounded-lg bg-white/10 text-xs font-bold text-[#F5EFE6] hover:bg-white/15"
+                    >
+                      إلغاء
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="p-4 rounded-xl bg-[#0B0907] border border-[#D4AF37]/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -599,6 +955,27 @@ function OverviewTab({
                 <Palette className="w-4 h-4" />
                 <span>إدارة وتفعيل القوالب</span>
               </button>
+            </div>
+
+            <div className="p-4 rounded-xl bg-[#0B0907] border border-emerald-400/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 text-sm font-bold text-[#F5EFE6]">
+                  <Smartphone className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>تحويل الموقع إلى تطبيق أندرويد (APK) من الهاتف مباشرة</span>
+                </div>
+                <p className="text-[11px] text-[#D9C3A3] mt-1 leading-relaxed">
+                  المنصة مهيأة بالكامل بملف <span dir="ltr" className="font-mono-nums text-emerald-300">manifest.webmanifest</span> وأيقونات خيمتنا ومُحرك بناء سحابي <span dir="ltr" className="font-mono-nums text-sky-300">build-android-apk.yml</span> داخل الأرشيف. انسخ رابط المنصة وضعه في PWABuilder لتوليد ملف <span dir="ltr" className="font-mono-nums text-[#FDE047]">.apk</span> من متصفح الهاتف في دقيقة.
+                </p>
+              </div>
+              <a
+                href="https://www.pwabuilder.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-fit inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500/20 border border-emerald-400/45 text-emerald-300 hover:bg-emerald-500/30 text-xs font-bold shrink-0"
+              >
+                <Smartphone className="w-4 h-4" />
+                <span>فتح مولّد APK (PWABuilder)</span>
+              </a>
             </div>
           </div>
         </div>
@@ -2945,7 +3322,7 @@ function CompetitionsAdminTab({
                       البدء: {new Date(c.start_at).toLocaleString('ar-SA')}
                     </span>
                     <span className="flex items-center gap-1 text-[#D4AF37] font-mono-nums font-bold">
-                      <Coins className="w-3 h-3" /> الجائزة: {c.reward_coins} عملة
+                      <KheimtnaCoinIcon className="w-3.5 h-3.5" /> الجائزة: {c.reward_coins} عملة
                     </span>
                   </div>
                   {(c.winning_question || c.question_preview) && (

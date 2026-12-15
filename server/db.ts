@@ -1095,4 +1095,90 @@ export function initSchema(): void {
   if (!radioTrackCols.some((c) => c.name === 'is_pinned')) {
     db.exec(`ALTER TABLE RadioTracks ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 1`);
   }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS FirstTenPackages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      package_key TEXT NOT NULL UNIQUE,
+      title TEXT NOT NULL,
+      subtitle TEXT NOT NULL DEFAULT '',
+      description TEXT NOT NULL DEFAULT '',
+      price_jod REAL NOT NULL DEFAULT 12,
+      price_coins INTEGER NOT NULL DEFAULT 0,
+      coins_reward INTEGER NOT NULL DEFAULT 1500,
+      free_cover_grant INTEGER NOT NULL DEFAULT 5,
+      entry_pack_count INTEGER NOT NULL DEFAULT 1,
+      chat_frame_count INTEGER NOT NULL DEFAULT 1,
+      included_entry_pack_key TEXT NOT NULL DEFAULT 'royal-carpet',
+      included_chat_frame_key TEXT NOT NULL DEFAULT 'chat-frame-gold',
+      profile_tier_grant TEXT NOT NULL DEFAULT 'royal',
+      chat_perks_json TEXT NOT NULL DEFAULT '[]',
+      max_purchases INTEGER NOT NULL DEFAULT 10,
+      purchases_count INTEGER NOT NULL DEFAULT 0,
+      accent_color TEXT NOT NULL DEFAULT '#D4AF37',
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+    );
+
+    CREATE TABLE IF NOT EXISTS FirstTenPurchases (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      package_id INTEGER NOT NULL,
+      user_id INTEGER NOT NULL,
+      slot_number INTEGER NOT NULL,
+      order_id INTEGER,
+      purchased_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
+      UNIQUE(package_id, user_id),
+      FOREIGN KEY (package_id) REFERENCES FirstTenPackages(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES Users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS JodCoinPackages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      package_key TEXT NOT NULL UNIQUE,
+      title TEXT NOT NULL,
+      subtitle TEXT NOT NULL DEFAULT '',
+      description TEXT NOT NULL DEFAULT '',
+      tag TEXT NOT NULL DEFAULT '',
+      coins_amount INTEGER NOT NULL DEFAULT 500,
+      bonus_coins INTEGER NOT NULL DEFAULT 0,
+      price_jod REAL NOT NULL DEFAULT 3,
+      chat_perks_json TEXT NOT NULL DEFAULT '[]',
+      accent_color TEXT NOT NULL DEFAULT '#D4AF37',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1
+    );
+
+    CREATE TABLE IF NOT EXISTS JodPurchaseOrders (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      order_type TEXT NOT NULL,
+      ref_id INTEGER NOT NULL,
+      title TEXT NOT NULL,
+      amount_jod REAL NOT NULL DEFAULT 0,
+      coins_to_grant INTEGER NOT NULL DEFAULT 0,
+      payment_method TEXT NOT NULL DEFAULT 'CliQ',
+      payment_reference TEXT NOT NULL DEFAULT '',
+      user_note TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending',
+      admin_note TEXT NOT NULL DEFAULT '',
+      reviewed_by INTEGER,
+      reviewed_at INTEGER,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
+      FOREIGN KEY (user_id) REFERENCES Users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS UserChatPerks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      perk_key TEXT NOT NULL,
+      source_title TEXT NOT NULL DEFAULT '',
+      granted_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
+      UNIQUE(user_id, perk_key),
+      FOREIGN KEY (user_id) REFERENCES Users(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_jod_orders_status ON JodPurchaseOrders(status, created_at);
+    CREATE INDEX IF NOT EXISTS idx_jod_orders_user ON JodPurchaseOrders(user_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_user_chat_perks ON UserChatPerks(user_id);
+  `);
 }

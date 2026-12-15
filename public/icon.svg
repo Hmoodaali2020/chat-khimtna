@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bgGlow" cx="50%" cy="46%" r="58%">
+      <stop offset="0%" stop-color="#281E12" />
+      <stop offset="62%" stop-color="#140F0A" />
+      <stop offset="100%" stop-color="#0B0907" />
+    </radialGradient>
+    <linearGradient id="goldMain" x1="16%" y1="12%" x2="84%" y2="88%">
+      <stop offset="0%" stop-color="#FEF08A" />
+      <stop offset="42%" stop-color="#D4AF37" />
+      <stop offset="100%" stop-color="#854D0E" />
+    </linearGradient>
+    <linearGradient id="tentFill" x1="50%" y1="18%" x2="50%" y2="80%">
+      <stop offset="0%" stop-color="#FDE047" stop-opacity="0.34" />
+      <stop offset="55%" stop-color="#D4AF37" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#92400E" stop-opacity="0.38" />
+    </linearGradient>
+    <radialGradient id="lanternGlow" cx="50%" cy="62%" r="42%">
+      <stop offset="0%" stop-color="#FEF9C3" stop-opacity="0.98" />
+      <stop offset="45%" stop-color="#F59E0B" stop-opacity="0.65" />
+      <stop offset="100%" stop-color="#B45309" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="108" fill="url(#bgGlow)" />
+  <rect x="14" y="14" width="484" height="484" rx="96" fill="none" stroke="url(#goldMain)" stroke-opacity="0.45" stroke-width="5" />
+
+  <!-- Subtle starry sky & golden crescent moon -->
+  <path d="M388 94 A34 34 0 1 1 350 138 A28 28 0 1 0 388 94 Z" fill="#FDE047" />
+  <circle cx="122" cy="118" r="5" fill="#FEF08A" opacity="0.85" />
+  <circle cx="164" cy="92" r="3.5" fill="#FDE047" opacity="0.7" />
+  <circle cx="404" cy="184" r="4" fill="#FDE68A" opacity="0.65" />
+
+  <!-- Top tent pole spire -->
+  <line x1="256" y1="74" x2="256" y2="112" stroke="#FDE047" stroke-width="11" stroke-linecap="round" />
+  <circle cx="256" cy="72" r="11" fill="#FEF08A" />
+
+  <!-- Arabian Majlis Tent Canopy -->
+  <path d="M256 108 L76 376 H436 Z" fill="url(#tentFill)" stroke="url(#goldMain)" stroke-width="14" stroke-linejoin="round" />
+
+  <!-- Inner geometric tent ridges -->
+  <path d="M76 376 L176 238 L256 376" fill="none" stroke="#D4AF37" stroke-opacity="0.68" stroke-width="7" stroke-linejoin="round" />
+  <path d="M436 376 L336 238 L256 376" fill="none" stroke="#D4AF37" stroke-opacity="0.68" stroke-width="7" stroke-linejoin="round" />
+
+  <!-- Warm glowing entrance doorway -->
+  <path d="M196 376 L256 226 L316 376 Z" fill="url(#lanternGlow)" stroke="#F59E0B" stroke-width="7" stroke-linejoin="round" />
+  <circle cx="256" cy="316" r="22" fill="#FEF08A" opacity="0.92" />
+
+  <!-- Desert dunes base -->
+  <path d="M56 392 Q256 364 456 392" fill="none" stroke="#B87333" stroke-width="10" stroke-linecap="round" />
+  <path d="M96 420 Q256 400 416 420" fill="none" stroke="#D4AF37" stroke-opacity="0.45" stroke-width="5" stroke-linecap="round" />
+</svg>

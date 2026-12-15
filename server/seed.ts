@@ -564,11 +564,37 @@ export function seedCatalogData(): void {
     ['auto_competition_max_prize', '500'],
     ['room_backgrounds_enabled', 'true'],
     ['room_background_opacity', '28'],
+    ['public_chat_bg_enabled', 'true'],
+    ['public_chat_bg_color', '#FFFFFF'],
+    ['public_chat_bg_image', '/images/tent-chat-backdrop.jpg'],
+    ['public_chat_bg_opacity', '16'],
+    ['private_chat_bg_enabled', 'true'],
+    ['private_chat_bg_color', '#FFFFFF'],
+    ['private_chat_bg_image', '/images/tent-chat-backdrop.jpg'],
+    ['private_chat_bg_opacity', '16'],
     ['site_template_key', DEFAULT_SITE_TEMPLATE_KEY],
     ['site_template_color_key', DEFAULT_SITE_COLOR_KEY],
   ];
   const insertSetting = db.prepare(`INSERT OR IGNORE INTO SiteSettings (key, value) VALUES (?, ?)`);
   for (const s of defaultSettings) insertSetting.run(s[0], s[1]);
+
+  const chatBgMigrated = db
+    .prepare(`SELECT value FROM SiteSettings WHERE key = 'chat_bg_white_tent_v1'`)
+    .get() as { value: string } | undefined;
+  if (!chatBgMigrated) {
+    const upsertSetting = db.prepare(
+      `INSERT INTO SiteSettings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+    );
+    upsertSetting.run('public_chat_bg_enabled', 'true');
+    upsertSetting.run('public_chat_bg_color', '#FFFFFF');
+    upsertSetting.run('public_chat_bg_image', '/images/tent-chat-backdrop.jpg');
+    upsertSetting.run('public_chat_bg_opacity', '16');
+    upsertSetting.run('private_chat_bg_enabled', 'true');
+    upsertSetting.run('private_chat_bg_color', '#FFFFFF');
+    upsertSetting.run('private_chat_bg_image', '/images/tent-chat-backdrop.jpg');
+    upsertSetting.run('private_chat_bg_opacity', '16');
+    upsertSetting.run('chat_bg_white_tent_v1', '1');
+  }
 
   const curTplRow = db.prepare(`SELECT value FROM SiteSettings WHERE key = 'site_template_key'`).get() as
     | { value: string }
@@ -1138,4 +1164,108 @@ export function seedCatalogData(): void {
   db.prepare(
     `UPDATE Rooms SET background_preset = 'royal-majlis' WHERE (background_preset IS NULL OR background_preset = '')`
   ).run();
+
+  // Seed Limited "First 10 Buyers Only" Bundle Package
+  db.prepare(
+    `INSERT OR IGNORE INTO FirstTenPackages (
+      package_key, title, subtitle, description, price_jod, price_coins, coins_reward,
+      free_cover_grant, entry_pack_count, chat_frame_count, included_entry_pack_key, included_chat_frame_key,
+      profile_tier_grant, chat_perks_json, max_purchases, purchases_count, accent_color, is_active
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 1)`
+  ).run(
+    'first_ten_founders',
+    'باقة أوائل خيمتنا (لأول 10 مشتركين فقط)',
+    'عرض نادر يُغلق تلقائياً بعد اكتمال 10 مشترين فقط',
+    'تشمل هدايا تعديل الملف الشخصي الكاملة (إطار الماسة + رفع الصور الخاصة + 5 تغييرات غلاف مجانية + ترقية ملكية) + 1500 عملة + 1 صندوق رسائل ترحيب + 1 إطار رسائل فاخر + تاج السلاطين وهالة الدخول.',
+    12,
+    0,
+    1500,
+    5,
+    1,
+    1,
+    'royal-carpet',
+    'chat-frame-gold',
+    'royal',
+    JSON.stringify(['crown_chat_emblem', 'royal_entry_aura', 'golden_name_glow']),
+    10,
+    '#D4AF37'
+  );
+
+  // Seed Jordanian Dinar (JOD) Coin Packages + Chat Perks
+  const jodPkgStmt = db.prepare(
+    `INSERT OR IGNORE INTO JodCoinPackages (
+      package_key, title, subtitle, description, tag, coins_amount, bonus_coins,
+      price_jod, chat_perks_json, accent_color, sort_order, is_active
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
+  );
+  const jodPkgSeeds: Array<[string, string, string, string, string, number, number, number, string, string, number]> = [
+    [
+      'jod_welcome_500',
+      'باقة الترحيب — 500 عملة',
+      'بداية مثالية لدخول عالم خيمتنا والهدايا',
+      'احصل فوراً على 500 عملة ذهبية مع ميزة تمييز رسائل الترحيب في الدردشة العامة والخاصة.',
+      'باقة الترحيب',
+      500,
+      0,
+      3.0,
+      JSON.stringify(['welcome_highlight']),
+      '#D97706',
+      1,
+    ],
+    [
+      'jod_karam_1500',
+      'باقة الكرم — 1,500 عملة',
+      'الأكثر طلباً مع توهج الاسم ووسام كرم خيمتنا',
+      'تشمل 1500 عملة ذهبية + توهج الاسم الذهبي في الغرف + وسام كرم خيمتنا الدائم داخل الرسائل.',
+      'الأكثر طلباً',
+      1500,
+      0,
+      7.5,
+      JSON.stringify(['welcome_highlight', 'golden_name_glow', 'custom_chat_flair']),
+      '#D4AF37',
+      2,
+    ],
+    [
+      'jod_nukhba_3500',
+      'باقة النخبة — 3,500 عملة',
+      'رصيد قوي + امتيازات VIP للرسائل العامة والخاصة',
+      '3500 عملة مع بريق الفقاعة المخملية + أولوية الرسائل الخاصة + نداء المنشن الملكي داخل المجالس.',
+      'امتيازات VIP',
+      3500,
+      250,
+      15.0,
+      JSON.stringify(['welcome_highlight', 'golden_name_glow', 'custom_chat_flair', 'vip_bubble_sheen', 'priority_whisper', 'royal_mention_ping']),
+      '#9333EA',
+      3,
+    ],
+    [
+      'jod_salatin_8000',
+      'باقة السلاطين — 8,000 عملة',
+      'فخامة السلاطين مع تاج الدردشة وهالة الدخول',
+      '8000 عملة + 750 عملة إضافية + تاج السلاطين بالدردشة + هالة دخول الملوك + تعزيز خبرة +20% XP.',
+      'قيمة مضاعفة',
+      8000,
+      750,
+      30.0,
+      JSON.stringify(['welcome_highlight', 'golden_name_glow', 'custom_chat_flair', 'vip_bubble_sheen', 'priority_whisper', 'royal_mention_ping', 'crown_chat_emblem', 'royal_entry_aura', 'double_xp_aura']),
+      '#CA8A04',
+      4,
+    ],
+    [
+      'jod_emperor_20000',
+      'باقة الإمبراطور — 20,000 عملة',
+      'أعلى رصيد عملات مع فتح كافة امتيازات الدردشة الدائمة',
+      '20000 عملة + 2500 عملة هدية + تفعيل جميع امتيازات الدردشة الحصرية في خيمتنا مدى الحياة.',
+      'VIP ملكي',
+      20000,
+      2500,
+      65.0,
+      JSON.stringify(['welcome_highlight', 'golden_name_glow', 'custom_chat_flair', 'vip_bubble_sheen', 'priority_whisper', 'royal_mention_ping', 'crown_chat_emblem', 'royal_entry_aura', 'double_xp_aura']),
+      '#059669',
+      5,
+    ],
+  ];
+  for (const row of jodPkgSeeds) {
+    jodPkgStmt.run(...row);
+  }
 }

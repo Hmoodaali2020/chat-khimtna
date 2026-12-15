@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import multer from 'multer';
 import { db, audioUploadsDir } from '../db.ts';
+import { fulfillFirstTenPackageForUser, getUserChatPerks } from '../storeBundles.ts';
+import { CHAT_PERKS_CATALOG, parsePerksJson } from '../../src/constants/chatPerks.ts';
 import {
   COUNTRY_FLAGS,
   SEASONAL_OCCASIONS,
@@ -2446,6 +2448,203 @@ router.get('/ads/active', (req, res) => {
 router.post('/ads/:id/click', (req, res) => {
   db.prepare(`UPDATE Ads SET clicks = clicks + 1 WHERE id = ?`).run(Number(req.params.id));
   res.json({ ok: true });
+});
+
+// ======================== JOD COIN PACKAGES & FIRST-10 BUNDLE ========================
+router.get('/store/jod-packages', optionalAuth, (req: AuthedRequest, res) => {
+  const uid = req.authUser?.id || null;
+  const rows = db
+    .prepare(`SELECT * FROM JodCoinPackages WHERE is_active = 1 ORDER BY sort_order ASC, price_jod ASC, id ASC`)
+    .all() as Array<Record<string, unknown>>;
+
+  const packages = rows.map((r) => ({
+    ...r,
+    chat_perks: parsePerksJson(String(r.chat_perks_json || '[]')),
+  }));
+
+  const ownedChatPerks = uid ? getUserChatPerks(uid) : [];
+  const myOrders = uid
+    ? db
+        .prepare(`SELECT * FROM JodPurchaseOrders WHERE user_id = ? ORDER BY created_at DESC LIMIT 30`)
+        .all(uid)
+    : [];
+
+  res.json({
+    packages,
+    perksCatalog: CHAT_PERKS_CATALOG,
+    ownedChatPerks,
+    myOrders,
+  });
+});
+
+router.post('/store/jod-packages/:id/order', requireAuth, (req: AuthedRequest, res) => {
+  const uid = req.authUser!.id;
+  const pkgId = Number(req.params.id);
+  const { payment_method, payment_reference, user_note } = req.body as {
+    payment_method?: string;
+    payment_reference?: string;
+    user_note?: string;
+  };
+
+  const pkg = db
+    .prepare(`SELECT * FROM JodCoinPackages WHERE id = ? AND is_active = 1`)
+    .get(pkgId) as
+    | { id: number; title: string; coins_amount: number; bonus_coins: number; price_jod: number }
+    | undefined;
+  if (!pkg) {
+    res.status(404).json({ error: 'باقة الدينار الأردني المطلوبة غير موجودة' });
+    return;
+  }
+
+  const totalCoins = Number(pkg.coins_amount || 0) + Number(pkg.bonus_coins || 0);
+  const cleanMethod = (typeof payment_method === 'string' && payment_method.trim() ? payment_method.trim() : 'CliQ').slice(0, 60);
+  const cleanRef = (typeof payment_reference === 'string' ? payment_reference.trim() : '').slice(0, 120);
+  const cleanNote = (typeof user_note === 'string' ? user_note.trim() : '').slice(0, 300);
+
+  const info = db
+    .prepare(
+      `INSERT INTO JodPurchaseOrders (
+        user_id, order_type, ref_id, title, amount_jod, coins_to_grant, payment_method, payment_reference, user_note, status
+      ) VALUES (?, 'jod_coin', ?, ?, ?, ?, ?, ?, ?, 'pending')`
+    )
+    .run(uid, pkg.id, pkg.title, pkg.price_jod, totalCoins, cleanMethod, cleanRef, cleanNote);
+
+  const orderId = Number(info.lastInsertRowid);
+  const senderProf = db.prepare(`SELECT display_name FROM Profiles WHERE user_id = ?`).get(uid) as
+    | { display_name: string }
+    | undefined;
+  const owner = db.prepare(`SELECT id FROM Users WHERE is_site_owner = 1 LIMIT 1`).get() as { id: number } | undefined;
+  if (owner && owner.id !== uid) {
+    createNotification(
+      owner.id,
+      'store_order',
+      `💳 طلب شحن جديد (${pkg.price_jod} د.أ)`,
+      `طلب ${senderProf?.display_name || req.authUser!.username} شراء "${pkg.title}" عبر ${cleanMethod}.`,
+      'admin-gifts',
+      orderId
+    );
+  }
+
+  res.status(201).json({
+    ok: true,
+    order: db.prepare(`SELECT * FROM JodPurchaseOrders WHERE id = ?`).get(orderId),
+  });
+});
+
+router.get('/store/first-ten', optionalAuth, (req: AuthedRequest, res) => {
+  const uid = req.authUser?.id || null;
+  const rows = db
+    .prepare(`SELECT * FROM FirstTenPackages WHERE is_active = 1 ORDER BY id ASC`)
+    .all() as Array<Record<string, unknown>>;
+
+  const packages = rows.map((r) => {
+    const pkgId = Number(r.id);
+    const maxP = Number(r.max_purchases || 10);
+    const curP = Number(r.purchases_count || 0);
+    const myPurchase = uid
+      ? (db
+          .prepare(`SELECT slot_number FROM FirstTenPurchases WHERE package_id = ? AND user_id = ?`)
+          .get(pkgId, uid) as { slot_number: number } | undefined)
+      : undefined;
+    return {
+      ...r,
+      chat_perks: parsePerksJson(String(r.chat_perks_json || '[]')),
+      remaining_slots: Math.max(0, maxP - curP),
+      purchased_by_me: Boolean(myPurchase),
+      my_slot_number: myPurchase?.slot_number || null,
+    };
+  });
+
+  res.json({ packages });
+});
+
+router.post('/store/first-ten/:id/buy', requireAuth, (req: AuthedRequest, res) => {
+  const uid = req.authUser!.id;
+  const pkgId = Number(req.params.id);
+  try {
+    const result = fulfillFirstTenPackageForUser({
+      packageId: pkgId,
+      userId: uid,
+      chargeCoins: true,
+    });
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    res.status(400).json({ error: (err as Error).message });
+  }
+});
+
+router.post('/store/first-ten/:id/order', requireAuth, (req: AuthedRequest, res) => {
+  const uid = req.authUser!.id;
+  const pkgId = Number(req.params.id);
+  const { payment_method, payment_reference, user_note } = req.body as {
+    payment_method?: string;
+    payment_reference?: string;
+    user_note?: string;
+  };
+
+  const pkg = db
+    .prepare(`SELECT * FROM FirstTenPackages WHERE id = ? AND is_active = 1`)
+    .get(pkgId) as
+    | { id: number; title: string; price_jod: number; coins_reward: number; max_purchases: number; purchases_count: number }
+    | undefined;
+  if (!pkg) {
+    res.status(404).json({ error: 'باقة أوائل المشتركين غير موجودة' });
+    return;
+  }
+  if (pkg.purchases_count >= pkg.max_purchases) {
+    res.status(400).json({ error: `نفدت جميع المقاعد المخصصة لأول ${pkg.max_purchases} مشتركين بالشراء!` });
+    return;
+  }
+  const already = db
+    .prepare(`SELECT slot_number FROM FirstTenPurchases WHERE package_id = ? AND user_id = ?`)
+    .get(pkg.id, uid) as { slot_number: number } | undefined;
+  if (already) {
+    res.status(400).json({ error: `لقد حصلت بالفعل على هذه الباقة (مقعد #${already.slot_number})` });
+    return;
+  }
+
+  const existingPending = db
+    .prepare(
+      `SELECT id FROM JodPurchaseOrders WHERE user_id = ? AND order_type = 'first_ten' AND ref_id = ? AND status = 'pending'`
+    )
+    .get(uid, pkg.id);
+  if (existingPending) {
+    res.status(400).json({ error: 'لديك طلب قيد المراجعة بالفعل لهذه الباقة الحصرية' });
+    return;
+  }
+
+  const cleanMethod = (typeof payment_method === 'string' && payment_method.trim() ? payment_method.trim() : 'CliQ').slice(0, 60);
+  const cleanRef = (typeof payment_reference === 'string' ? payment_reference.trim() : '').slice(0, 120);
+  const cleanNote = (typeof user_note === 'string' ? user_note.trim() : '').slice(0, 300);
+
+  const info = db
+    .prepare(
+      `INSERT INTO JodPurchaseOrders (
+        user_id, order_type, ref_id, title, amount_jod, coins_to_grant, payment_method, payment_reference, user_note, status
+      ) VALUES (?, 'first_ten', ?, ?, ?, ?, ?, ?, ?, 'pending')`
+    )
+    .run(uid, pkg.id, pkg.title, pkg.price_jod, pkg.coins_reward, cleanMethod, cleanRef, cleanNote);
+
+  const orderId = Number(info.lastInsertRowid);
+  const senderProf = db.prepare(`SELECT display_name FROM Profiles WHERE user_id = ?`).get(uid) as
+    | { display_name: string }
+    | undefined;
+  const owner = db.prepare(`SELECT id FROM Users WHERE is_site_owner = 1 LIMIT 1`).get() as { id: number } | undefined;
+  if (owner && owner.id !== uid) {
+    createNotification(
+      owner.id,
+      'store_order',
+      `👑 طلب باقة أول 10 مشتركين (${pkg.price_jod} د.أ)`,
+      `طلب ${senderProf?.display_name || req.authUser!.username} حجز مقعد في "${pkg.title}" عبر ${cleanMethod}.`,
+      'admin-gifts',
+      orderId
+    );
+  }
+
+  res.status(201).json({
+    ok: true,
+    order: db.prepare(`SELECT * FROM JodPurchaseOrders WHERE id = ?`).get(orderId),
+  });
 });
 
 export default router;

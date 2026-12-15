@@ -11,6 +11,7 @@ import {
   sanitizeSafeUrl,
 } from '../auth.ts';
 import { addXpAndCheckLevel, advanceTaskProgress, createNotification, evaluateBadges } from '../engine.ts';
+import { getUserChatPerks, getUsersChatPerksMap } from '../storeBundles.ts';
 import { broadcastRoom, broadcastRoomPresence, emitRoomSystemMessage, getRoomOnlineUsers, sendToUser } from '../ws.ts';
 
 const router = Router();
@@ -224,9 +225,15 @@ router.get('/rooms/:id/messages', requireAuth, (req: AuthedRequest, res) => {
        ORDER BY m.created_at DESC LIMIT ?`
     )
     .all(now, now, roomId, uid, limit)
-    .reverse();
+    .reverse() as Array<Record<string, unknown>>;
 
-  res.json({ messages });
+  const perksMap = getUsersChatPerksMap(messages.map((m) => Number(m.user_id || 0)));
+  const enriched = messages.map((m) => ({
+    ...m,
+    sender_chat_perks: m.user_id ? perksMap.get(Number(m.user_id)) || [] : [],
+  }));
+
+  res.json({ messages: enriched });
 });
 
 router.post('/rooms/:id/messages', requireAuth, (req: AuthedRequest, res) => {
@@ -437,7 +444,8 @@ router.post('/rooms/:id/messages', requireAuth, (req: AuthedRequest, res) => {
     }
   }
 
-  addXpAndCheckLevel(uid, 6);
+  const senderPerks = getUserChatPerks(uid);
+  addXpAndCheckLevel(uid, senderPerks.includes('double_xp_aura') ? 8 : 6);
   advanceTaskProgress(uid, 'message', 1);
   evaluateBadges(uid);
 
@@ -467,10 +475,15 @@ router.post('/rooms/:id/messages', requireAuth, (req: AuthedRequest, res) => {
        LEFT JOIN Profiles rp ON rp.user_id = rm_orig.user_id
        WHERE m.id = ?`
     )
-    .get(hydrateNow, hydrateNow, msgId);
+    .get(hydrateNow, hydrateNow, msgId) as Record<string, unknown>;
 
-  broadcastRoom(roomId, 'message:new', hydrated);
-  res.status(201).json({ message: hydrated });
+  const hydratedWithPerks = {
+    ...hydrated,
+    sender_chat_perks: senderPerks,
+  };
+
+  broadcastRoom(roomId, 'message:new', hydratedWithPerks);
+  res.status(201).json({ message: hydratedWithPerks });
 });
 
 router.patch('/rooms/:roomId/messages/:msgId', requireAuth, (req: AuthedRequest, res) => {

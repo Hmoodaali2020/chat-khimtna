@@ -1,5 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { WelcomePortal } from './components/WelcomePortal';
+import { OfflineIndicator } from './components/PWAInstallButton';
+import { stripBasePath, withBasePath } from './lib/routes';
 
 const WELCOME_SKIP_KEY = 'kheimtna_welcome_skip';
 
@@ -8,7 +10,7 @@ const MainApp = lazy(loadMainApp);
 
 function shouldStartWithWelcome(): boolean {
   if (typeof window === 'undefined') return false;
-  const path = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
+  const path = (stripBasePath(window.location.pathname) || '/').replace(/\/+$/, '') || '/';
   if (path === '/welcome') return true;
   if (path !== '/') return false;
   try {
@@ -38,18 +40,30 @@ function BrandedBootFallback() {
 export default function App() {
   const [showWelcome, setShowWelcome] = useState<boolean>(() => shouldStartWithWelcome());
   const [mainAppReady, setMainAppReady] = useState<boolean>(false);
+  const [staticPreviewOnly, setStaticPreviewOnly] = useState<boolean>(false);
 
   // Preload official site chunk + verify API readiness before allowing portal exit
   useEffect(() => {
     let active = true;
     const chunkPromise = loadMainApp().catch(() => null);
     const healthPromise = Promise.race([
-      fetch('/api/health').catch(() => null),
-      new Promise((resolve) => window.setTimeout(resolve, 1800)),
+      fetch('/api/health')
+        .then(async (r) => {
+          const ct = r.headers.get('content-type') || '';
+          if (!r.ok || !ct.includes('application/json')) return false;
+          const j = (await r.json()) as { ok?: boolean };
+          return Boolean(j?.ok);
+        })
+        .catch(() => false),
+      new Promise<boolean>((resolve) => window.setTimeout(() => resolve(true), 1800)),
     ]);
 
-    Promise.all([chunkPromise, healthPromise]).finally(() => {
-      if (active) setMainAppReady(true);
+    Promise.all([chunkPromise, healthPromise]).then(([, hasBackend]) => {
+      if (!active) return;
+      if (hasBackend === false) {
+        setStaticPreviewOnly(true);
+      }
+      setMainAppReady(true);
     });
 
     return () => {
@@ -62,15 +76,16 @@ export default function App() {
     const onReplay = () => {
       setShowWelcome(true);
       try {
-        if (window.location.pathname !== '/welcome') {
-          window.history.pushState(null, '', '/welcome');
+        const clean = stripBasePath(window.location.pathname).replace(/\/+$/, '') || '/';
+        if (clean !== '/welcome') {
+          window.history.pushState(null, '', withBasePath('/welcome'));
         }
       } catch {
         // ignore sandbox history constraints
       }
     };
     const onPopState = () => {
-      const path = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
+      const path = (stripBasePath(window.location.pathname) || '/').replace(/\/+$/, '') || '/';
       if (path === '/welcome') {
         setShowWelcome(true);
       } else if (path !== '/') {
@@ -87,8 +102,9 @@ export default function App() {
 
   const handleEnterMainSite = useCallback(() => {
     try {
-      if (window.location.pathname === '/welcome') {
-        window.history.replaceState(null, '', '/');
+      const clean = stripBasePath(window.location.pathname).replace(/\/+$/, '') || '/';
+      if (clean === '/welcome') {
+        window.history.replaceState(null, '', withBasePath('/'));
       }
     } catch {
       // ignore history constraints
@@ -97,12 +113,28 @@ export default function App() {
   }, []);
 
   if (showWelcome) {
-    return <WelcomePortal mainAppReady={mainAppReady} onEnterMainSite={handleEnterMainSite} />;
+    return (
+      <>
+        <WelcomePortal mainAppReady={mainAppReady} onEnterMainSite={handleEnterMainSite} />
+        <OfflineIndicator />
+      </>
+    );
   }
 
   return (
-    <Suspense fallback={<BrandedBootFallback />}>
-      <MainApp />
-    </Suspense>
+    <>
+      <Suspense fallback={<BrandedBootFallback />}>
+        {staticPreviewOnly && (
+          <div
+            dir="rtl"
+            className="bg-amber-950/90 border-b border-[#D4AF37]/40 px-4 py-2 text-center text-xs text-[#FDE047]"
+          >
+            تعمل الصفحة حالياً بوضع المعاينة الساكنة (بدون خادم خلفي على GitHub Pages) — لتشغيل الغرف والراديو والحسابات بالكامل يرجى النشر على استضافة Node.js مثل Render أو Cloud Run.
+          </div>
+        )}
+        <MainApp />
+      </Suspense>
+      <OfflineIndicator />
+    </>
   );
 }

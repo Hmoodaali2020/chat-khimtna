@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import multer from 'multer';
 import { db, mediaUploadsDir } from '../db.ts';
+import { getUserChatPerks, getUsersChatPerksMap } from '../storeBundles.ts';
 import {
   type AuthedRequest,
   canViewUserReports,
@@ -228,6 +229,7 @@ function buildFullUserPayload(userId: number) {
     ownedEntryPacks,
     ownedLuxuryAvatars,
     ownedCountryFlags,
+    ownedChatPerks: getUserChatPerks(userId),
     modLimits,
     canUploadCustomPhoto,
     canBroadcastVoice,
@@ -1631,8 +1633,13 @@ router.get('/pm/:otherId', requireAuth, (req: AuthedRequest, res) => {
        WHERE (pm.sender_id = ? AND pm.receiver_id = ?) OR (pm.sender_id = ? AND pm.receiver_id = ?)
        ORDER BY pm.created_at ASC LIMIT 200`
     )
-    .all(uid, otherId, otherId, uid);
-  res.json({ messages });
+    .all(uid, otherId, otherId, uid) as Array<Record<string, unknown>>;
+  const perksMap = getUsersChatPerksMap(messages.map((m) => Number(m.sender_id)));
+  const enriched = messages.map((m) => ({
+    ...m,
+    sender_chat_perks: perksMap.get(Number(m.sender_id)) || [],
+  }));
+  res.json({ messages: enriched });
 });
 
 router.post('/pm/:otherId', requireAuth, (req: AuthedRequest, res) => {
@@ -1714,6 +1721,7 @@ router.post('/pm/:otherId', requireAuth, (req: AuthedRequest, res) => {
     sender_profile_tier: me.profile_tier || 'none',
     sender_role_name: me.role_name,
     sender_role_color: me.role_color,
+    sender_chat_perks: getUserChatPerks(uid),
   };
   sendToUser(otherId, 'pm:new', pmObj);
   sendToUser(uid, 'pm:new', pmObj);

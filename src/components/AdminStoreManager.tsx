@@ -1,11 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Banknote,
   CalendarHeart,
   Check,
+  CreditCard,
   Crown,
   DoorOpen,
   Eye,
   EyeOff,
+  Flame,
   Frame,
   Gem,
   Gift,
@@ -20,19 +23,30 @@ import {
   ShieldCheck,
   Trash2,
   UserRound,
+  X,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
+import { KheimtnaCoinIcon } from './KheimtnaCoinIcon';
+import { CHAT_PERKS_CATALOG } from '../constants/chatPerks';
 import {
   SEASON_CATEGORY_META,
   SEASON_ICON_OPTIONS,
   SeasonIcon,
   type SeasonCategoryKey,
 } from './SeasonIcon';
-import type { ProfilePackageItem, SpecialIdItem } from '../types/kheimtna';
+import type {
+  FirstTenPackageItem,
+  JodCoinPackageItem,
+  JodPurchaseOrderItem,
+  ProfilePackageItem,
+  SpecialIdItem,
+} from '../types/kheimtna';
 
 type NotifyFn = (item: { kind: 'badge' | 'level' | 'gift' | 'info' | 'owner'; title: string; subtitle: string }) => void;
 
 type AdminStoreSubTab =
+  | 'jod-orders'
+  | 'jod-packages'
   | 'seasonal'
   | 'packages'
   | 'gifts'
@@ -138,6 +152,9 @@ interface CatalogResponse {
   offers: AdminOfferRow[];
   phrasePacks: AdminPhrasePackRow[];
   specialIds: SpecialIdItem[];
+  jodPackages: JodCoinPackageItem[];
+  firstTenPackages: FirstTenPackageItem[];
+  jodOrders: JodPurchaseOrderItem[];
 }
 
 const GIFT_CATS = ['بسيطة', 'فاخرة', 'رومانسية', 'بدوية', 'ملكية', 'أسطورية', 'نادرة'];
@@ -147,7 +164,7 @@ const inputCls =
   'px-2.5 py-2 rounded-lg bg-[#0B0907] border border-white/12 text-xs text-[#F5EFE6] placeholder:text-[#D9C3A3]/45 focus:outline-none focus:border-[#D4AF37]/60';
 
 export function AdminStoreManager({ notify, isOwner }: { notify: NotifyFn; isOwner: boolean }) {
-  const [subTab, setSubTab] = useState<AdminStoreSubTab>('seasonal');
+  const [subTab, setSubTab] = useState<AdminStoreSubTab>('jod-orders');
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
   const [catalog, setCatalog] = useState<CatalogResponse>({
@@ -161,6 +178,9 @@ export function AdminStoreManager({ notify, isOwner }: { notify: NotifyFn; isOwn
     offers: [],
     phrasePacks: [],
     specialIds: [],
+    jodPackages: [],
+    firstTenPackages: [],
+    jodOrders: [],
   });
 
   const [seasonFilter, setSeasonFilter] = useState<'all' | SeasonCategoryKey>('all');
@@ -202,6 +222,18 @@ export function AdminStoreManager({ notify, isOwner }: { notify: NotifyFn; isOwn
     tag: 'عرض خاص',
     accent_color: '#E11D48',
   });
+  const [newJodPkg, setNewJodPkg] = useState({
+    title: '',
+    subtitle: '',
+    description: '',
+    tag: 'باقة شحن',
+    coins_amount: '1000',
+    bonus_coins: '150',
+    price_jod: '5',
+    accent_color: '#D4AF37',
+    chat_perks: ['welcome_highlight'] as string[],
+  });
+  const [orderNotes, setOrderNotes] = useState<Record<number, string>>({});
 
   const load = async () => {
     setLoading(true);
@@ -253,6 +285,11 @@ export function AdminStoreManager({ notify, isOwner }: { notify: NotifyFn; isOwn
     }
   };
 
+  const pendingOrdersCount = useMemo(
+    () => (catalog.jodOrders || []).filter((o) => o.status === 'pending').length,
+    [catalog.jodOrders]
+  );
+
   const subTabs: Array<{
     id: AdminStoreSubTab;
     label: string;
@@ -260,6 +297,8 @@ export function AdminStoreManager({ notify, isOwner }: { notify: NotifyFn; isOwn
     accent: string;
     icon: React.ComponentType<{ className?: string }>;
   }> = [
+    { id: 'jod-orders', label: 'طلبات الشحن (د.أ)', count: pendingOrdersCount, accent: '#D4AF37', icon: CreditCard },
+    { id: 'jod-packages', label: 'باقات الدينار وأول 10', count: (catalog.jodPackages || []).length + (catalog.firstTenPackages || []).length, accent: '#F59E0B', icon: Banknote },
     { id: 'seasonal', label: 'باقات المواسم', count: seasonalPkgs.length, accent: '#10B981', icon: CalendarHeart },
     { id: 'packages', label: 'باقات الترقية', count: standardPkgs.length, accent: '#8B5CF6', icon: Crown },
     { id: 'gifts', label: 'الهدايا', count: catalog.gifts.length, accent: '#F59E0B', icon: Gift },
@@ -1105,6 +1144,316 @@ export function AdminStoreManager({ notify, isOwner }: { notify: NotifyFn; isOwn
           ))}
         </div>
       )}
+
+      {/* 12. JOD PURCHASE ORDERS */}
+      {subTab === 'jod-orders' && (
+        <div className="flex flex-col gap-4">
+          {(catalog.jodOrders || []).length === 0 ? (
+            <div className="p-8 rounded-2xl bg-[#14100C] border border-white/10 text-center text-xs text-[#D9C3A3]">
+              لا توجد طلبات شحن بالدينار الأردني حتى الآن.
+            </div>
+          ) : (
+            <div className="flex flex-col gap-3">
+              {(catalog.jodOrders || []).map((ord) => {
+                const pending = ord.status === 'pending';
+                const busy = busyId === `ord-${ord.id}`;
+                return (
+                  <div
+                    key={ord.id}
+                    className={`p-4 rounded-2xl bg-[#14100C] border flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${
+                      pending ? 'border-[#D4AF37]/45' : 'border-white/10 opacity-85'
+                    }`}
+                  >
+                    <div className="flex flex-col gap-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold ${
+                            ord.order_type === 'first_ten'
+                              ? 'bg-amber-500/20 text-amber-300'
+                              : 'bg-[#D4AF37]/20 text-[#D4AF37]'
+                          }`}
+                        >
+                          {ord.order_type === 'first_ten' ? 'باقة أول 10 مشتركين' : 'شحن عملات د.أ'}
+                        </span>
+                        <h4 className="text-sm font-bold text-[#F5EFE6]">{ord.title}</h4>
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                            ord.status === 'approved'
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : ord.status === 'rejected'
+                                ? 'bg-rose-500/20 text-rose-300'
+                                : 'bg-amber-500/20 text-amber-300'
+                          }`}
+                        >
+                          {ord.status === 'approved' ? 'معتمد' : ord.status === 'rejected' ? 'مرفوض' : 'بانتظار الاعتماد'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#D9C3A3]">
+                        العضو: <strong className="text-[#F5EFE6]">{ord.display_name || ord.username}</strong> (@{ord.username} · ID{' '}
+                        {ord.public_id || ord.user_id}) · المبلغ:{' '}
+                        <strong className="text-[#D4AF37] font-mono-nums">{Number(ord.amount_jod).toFixed(2)} د.أ</strong> · الرصيد:{' '}
+                        <strong className="text-emerald-300 font-mono-nums">{ord.coins_to_grant.toLocaleString()} عملة</strong>
+                      </p>
+                      <p className="text-[11px] text-[#C8B294]">
+                        الوسيلة: {ord.payment_method}
+                        {ord.payment_reference ? ` · مرجع التحويل: ${ord.payment_reference}` : ''} ·{' '}
+                        {new Date(ord.created_at).toLocaleString('ar-SA')}
+                      </p>
+                      {ord.user_note && <p className="text-[11px] text-[#F5EFE6]/85">ملاحظة العضو: {ord.user_note}</p>}
+                      {ord.admin_note && !pending && <p className="text-[11px] text-amber-300">ملاحظة الإدارة: {ord.admin_note}</p>}
+                    </div>
+
+                    {pending && (
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+                        <input
+                          className={`${inputCls} sm:w-48`}
+                          placeholder="ملاحظة للعضو (اختياري)"
+                          value={orderNotes[ord.id] || ''}
+                          onChange={(e) => setOrderNotes({ ...orderNotes, [ord.id]: e.target.value })}
+                        />
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            run(
+                              `ord-${ord.id}`,
+                              () =>
+                                apiFetch(`/api/admin/jod-orders/${ord.id}/approve`, {
+                                  method: 'POST',
+                                  body: JSON.stringify({ admin_note: orderNotes[ord.id] || '' }),
+                                }),
+                              'تم اعتماد الطلب وتفعيل الباقة للعضو'
+                            )
+                          }
+                          className="px-3.5 py-2 rounded-xl bg-emerald-500 text-[#0B0907] text-xs font-extrabold flex items-center justify-center gap-1 disabled:opacity-50"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>اعتماد وتفعيل فوري</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            run(
+                              `ord-${ord.id}`,
+                              () =>
+                                apiFetch(`/api/admin/jod-orders/${ord.id}/reject`, {
+                                  method: 'POST',
+                                  body: JSON.stringify({ admin_note: orderNotes[ord.id] || '' }),
+                                }),
+                              'تم رفض الطلب'
+                            )
+                          }
+                          className="px-3 py-2 rounded-xl bg-rose-500/20 border border-rose-500/40 text-rose-200 text-xs font-bold flex items-center justify-center gap-1 disabled:opacity-50"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          <span>رفض</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 13. JOD PACKAGES & FIRST 10 BUYERS */}
+      {subTab === 'jod-packages' && (
+        <div className="flex flex-col gap-6">
+          {/* First-10 Package Editor */}
+          <div className="flex flex-col gap-3">
+            <h3 className="text-sm font-bold text-[#F5EFE6] flex items-center gap-2">
+              <Flame className="w-4 h-4 text-amber-400" />
+              <span>إدارة باقة أول 10 مشتركين بالشراء</span>
+            </h3>
+            <div className="flex flex-col gap-3">
+              {(catalog.firstTenPackages || []).map((ftp) => (
+                <FirstTenEditorCard
+                  key={ftp.id}
+                  pkg={ftp}
+                  entryPacks={catalog.entryPacks}
+                  chatFrames={catalog.chatFrames}
+                  busy={busyId === `ftp-${ftp.id}`}
+                  onSave={(patch) =>
+                    run(
+                      `ftp-${ftp.id}`,
+                      () => apiFetch(`/api/admin/first-ten-packages/${ftp.id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+                      `تم حفظ إعدادات "${patch.title || ftp.title}"`
+                    )
+                  }
+                />
+              ))}
+            </div>
+          </div>
+
+          {/* Add New JOD Package */}
+          <div className="p-4 rounded-2xl bg-[#14100C] border border-[#D4AF37]/30 flex flex-col gap-3">
+            <h3 className="text-xs font-bold text-[#F5EFE6] flex items-center gap-2">
+              <KheimtnaCoinIcon className="w-4 h-4" />
+              <span>إضافة باقة عملات جديدة بالدينار الأردني</span>
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              <input
+                className={inputCls}
+                placeholder="اسم الباقة (مثال: باقة الترحيب)"
+                value={newJodPkg.title}
+                onChange={(e) => setNewJodPkg({ ...newJodPkg, title: e.target.value })}
+              />
+              <input
+                className={inputCls}
+                placeholder="وصف فرعي"
+                value={newJodPkg.subtitle}
+                onChange={(e) => setNewJodPkg({ ...newJodPkg, subtitle: e.target.value })}
+              />
+              <input
+                className={inputCls}
+                placeholder="الوسم (مثال: الأكثر طلباً)"
+                value={newJodPkg.tag}
+                onChange={(e) => setNewJodPkg({ ...newJodPkg, tag: e.target.value })}
+              />
+              <input
+                type="number"
+                step="0.25"
+                min={0.5}
+                className={`${inputCls} font-mono-nums`}
+                placeholder="السعر بالدينار الأردني"
+                value={newJodPkg.price_jod}
+                onChange={(e) => setNewJodPkg({ ...newJodPkg, price_jod: e.target.value })}
+              />
+              <input
+                type="number"
+                min={10}
+                className={`${inputCls} font-mono-nums`}
+                placeholder="عدد العملات الأساسية"
+                value={newJodPkg.coins_amount}
+                onChange={(e) => setNewJodPkg({ ...newJodPkg, coins_amount: e.target.value })}
+              />
+              <input
+                type="number"
+                min={0}
+                className={`${inputCls} font-mono-nums`}
+                placeholder="عملات إضافية مجانية"
+                value={newJodPkg.bonus_coins}
+                onChange={(e) => setNewJodPkg({ ...newJodPkg, bonus_coins: e.target.value })}
+              />
+              <input
+                className={`${inputCls} sm:col-span-2`}
+                placeholder="وصف الباقة"
+                value={newJodPkg.description}
+                onChange={(e) => setNewJodPkg({ ...newJodPkg, description: e.target.value })}
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <span className="text-[11px] font-bold text-[#D9C3A3]">امتيازات الدردشة المرفقة:</span>
+              {CHAT_PERKS_CATALOG.map((pk) => {
+                const selected = newJodPkg.chat_perks.includes(pk.key);
+                return (
+                  <label
+                    key={pk.key}
+                    className={`px-2 py-1 rounded-lg text-[11px] border cursor-pointer inline-flex items-center gap-1 ${
+                      selected ? 'bg-[#D4AF37]/20 border-[#D4AF37] text-[#F5EFE6]' : 'bg-[#0B0907] border-white/10 text-[#D9C3A3]'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      className="hidden"
+                      checked={selected}
+                      onChange={() =>
+                        setNewJodPkg({
+                          ...newJodPkg,
+                          chat_perks: selected
+                            ? newJodPkg.chat_perks.filter((k) => k !== pk.key)
+                            : [...newJodPkg.chat_perks, pk.key],
+                        })
+                      }
+                    />
+                    <span>{pk.icon}</span>
+                    <span>{pk.name}</span>
+                  </label>
+                );
+              })}
+            </div>
+            <div className="flex items-center justify-between pt-1">
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] text-[#D9C3A3]">لون الباقة:</span>
+                <input
+                  type="color"
+                  value={newJodPkg.accent_color}
+                  onChange={(e) => setNewJodPkg({ ...newJodPkg, accent_color: e.target.value })}
+                  className="w-7 h-7 bg-transparent cursor-pointer"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={busyId === 'create-jod-pkg'}
+                onClick={() => {
+                  if (!newJodPkg.title.trim()) {
+                    setErr('يرجى إدخال اسم الباقة');
+                    return;
+                  }
+                  run(
+                    'create-jod-pkg',
+                    async () => {
+                      await apiFetch('/api/admin/jod-packages', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                          title: newJodPkg.title.trim(),
+                          subtitle: newJodPkg.subtitle.trim(),
+                          description: newJodPkg.description.trim(),
+                          tag: newJodPkg.tag.trim(),
+                          coins_amount: Number(newJodPkg.coins_amount) || 500,
+                          bonus_coins: Number(newJodPkg.bonus_coins) || 0,
+                          price_jod: Number(newJodPkg.price_jod) || 3,
+                          accent_color: newJodPkg.accent_color,
+                          chat_perks: newJodPkg.chat_perks,
+                        }),
+                      });
+                      setNewJodPkg({
+                        ...newJodPkg,
+                        title: '',
+                        subtitle: '',
+                        description: '',
+                      });
+                    },
+                    'تمت إضافة باقة الدينار الأردني'
+                  );
+                }}
+                className="px-4 py-2 rounded-xl bg-[#D4AF37] text-[#0B0907] text-xs font-extrabold flex items-center gap-1.5"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>إضافة باقة دينار</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Existing JOD Packages */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {(catalog.jodPackages || []).map((jp) => (
+              <JodPackageEditorCard
+                key={jp.id}
+                pkg={jp}
+                busy={busyId === `jp-${jp.id}`}
+                onSave={(patch) =>
+                  run(
+                    `jp-${jp.id}`,
+                    () => apiFetch(`/api/admin/jod-packages/${jp.id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+                    `تم تحديث ${patch.title || jp.title}`
+                  )
+                }
+                onDelete={() =>
+                  run(
+                    `jp-${jp.id}`,
+                    () => apiFetch(`/api/admin/jod-packages/${jp.id}`, { method: 'DELETE' }),
+                    `تم حذف ${jp.title}`
+                  )
+                }
+              />
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1679,6 +2028,290 @@ function SubEditorCard({
           className="px-3.5 py-1.5 rounded-lg bg-[#D4AF37] text-[#0B0907] text-xs font-extrabold"
         >
           حفظ
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function JodPackageEditorCard({
+  pkg,
+  busy,
+  onSave,
+  onDelete,
+}: {
+  pkg: JodCoinPackageItem;
+  busy: boolean;
+  onSave: (patch: Record<string, unknown>) => void;
+  onDelete: () => void;
+}) {
+  const [title, setTitle] = useState(pkg.title);
+  const [subtitle, setSubtitle] = useState(pkg.subtitle || '');
+  const [tag, setTag] = useState(pkg.tag || '');
+  const [coins, setCoins] = useState(String(pkg.coins_amount));
+  const [bonus, setBonus] = useState(String(pkg.bonus_coins || 0));
+  const [priceJod, setPriceJod] = useState(String(pkg.price_jod));
+  const [description, setDescription] = useState(pkg.description || '');
+  const [accent, setAccent] = useState(pkg.accent_color || '#D4AF37');
+  const [perks, setPerks] = useState<string[]>(pkg.chat_perks || []);
+  const [isActive, setIsActive] = useState(pkg.is_active !== 0);
+
+  return (
+    <div className="p-4 rounded-2xl bg-[#14100C] border border-[#D4AF37]/25 flex flex-col gap-3">
+      <div className="grid grid-cols-2 gap-2">
+        <input className={inputCls} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="اسم الباقة" />
+        <input className={inputCls} value={tag} onChange={(e) => setTag(e.target.value)} placeholder="الوسم" />
+        <input className={`${inputCls} col-span-2`} value={subtitle} onChange={(e) => setSubtitle(e.target.value)} placeholder="الوصف الفرعي" />
+        <input
+          type="number"
+          step="0.25"
+          min={0.25}
+          className={`${inputCls} font-mono-nums`}
+          value={priceJod}
+          onChange={(e) => setPriceJod(e.target.value)}
+          placeholder="السعر (د.أ)"
+        />
+        <input
+          type="number"
+          min={10}
+          className={`${inputCls} font-mono-nums`}
+          value={coins}
+          onChange={(e) => setCoins(e.target.value)}
+          placeholder="العملات"
+        />
+        <input
+          type="number"
+          min={0}
+          className={`${inputCls} font-mono-nums`}
+          value={bonus}
+          onChange={(e) => setBonus(e.target.value)}
+          placeholder="عملات إضافية"
+        />
+        <input
+          className={inputCls}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="الوصف"
+        />
+      </div>
+
+      <div className="flex flex-wrap gap-1.5">
+        {CHAT_PERKS_CATALOG.map((pk) => {
+          const sel = perks.includes(pk.key);
+          return (
+            <label
+              key={pk.key}
+              className={`px-2 py-1 rounded-md text-[10px] border cursor-pointer inline-flex items-center gap-1 ${
+                sel ? 'bg-[#D4AF37]/20 border-[#D4AF37] text-[#F5EFE6]' : 'bg-[#0B0907] border-white/10 text-[#D9C3A3]'
+              }`}
+            >
+              <input
+                type="checkbox"
+                className="hidden"
+                checked={sel}
+                onChange={() => setPerks(sel ? perks.filter((k) => k !== pk.key) : [...perks, pk.key])}
+              />
+              <span>{pk.icon}</span>
+              <span>{pk.name}</span>
+            </label>
+          );
+        })}
+      </div>
+
+      <div className="flex items-center justify-between pt-1">
+        <div className="flex items-center gap-2">
+          <input type="color" value={accent} onChange={(e) => setAccent(e.target.value)} className="w-7 h-7 bg-transparent cursor-pointer" />
+          <label className="flex items-center gap-1 text-[11px] text-[#D9C3A3]">
+            <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} />
+            <span>نشطة</span>
+          </label>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <button type="button" disabled={busy} onClick={onDelete} className="p-1.5 rounded-lg bg-rose-500/15 text-rose-300">
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              onSave({
+                title: title.trim(),
+                subtitle: subtitle.trim(),
+                tag: tag.trim(),
+                description: description.trim(),
+                price_jod: Math.max(0.25, Number(priceJod) || 3),
+                coins_amount: Math.max(10, Number(coins) || 500),
+                bonus_coins: Math.max(0, Number(bonus) || 0),
+                accent_color: accent,
+                chat_perks: perks,
+                is_active: isActive,
+              })
+            }
+            className="px-3.5 py-1.5 rounded-lg bg-[#D4AF37] text-[#0B0907] text-xs font-extrabold flex items-center gap-1"
+          >
+            <Save className="w-3.5 h-3.5" />
+            <span>حفظ التعديل</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function FirstTenEditorCard({
+  pkg,
+  entryPacks,
+  chatFrames,
+  busy,
+  onSave,
+}: {
+  pkg: FirstTenPackageItem;
+  entryPacks: AdminEntryPackRow[];
+  chatFrames: AdminChatFrameRow[];
+  busy: boolean;
+  onSave: (patch: Record<string, unknown>) => void;
+}) {
+  const [title, setTitle] = useState(pkg.title);
+  const [subtitle, setSubtitle] = useState(pkg.subtitle || '');
+  const [description, setDescription] = useState(pkg.description || '');
+  const [priceJod, setPriceJod] = useState(String(pkg.price_jod));
+  const [priceCoins, setPriceCoins] = useState(String(pkg.price_coins));
+  const [coinsReward, setCoinsReward] = useState(String(pkg.coins_reward));
+  const [covers, setCovers] = useState(String(pkg.free_cover_grant));
+  const [maxPurchases, setMaxPurchases] = useState(String(pkg.max_purchases));
+  const [entryPackKey, setEntryPackKey] = useState(pkg.included_entry_pack_key || '');
+  const [chatFrameKey, setChatFrameKey] = useState(pkg.included_chat_frame_key || '');
+  const [perks, setPerks] = useState<string[]>(pkg.chat_perks || []);
+  const [isActive, setIsActive] = useState(pkg.is_active !== 0);
+
+  return (
+    <div className="p-4 rounded-2xl bg-[#14100C] border border-amber-500/35 flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="font-bold text-amber-300">
+          المباع حتى الآن: <strong className="font-mono-nums">{pkg.purchases_count}</strong> / {pkg.max_purchases} (المتبقي:{' '}
+          {Math.max(0, pkg.max_purchases - pkg.purchases_count)})
+        </span>
+        <label className="flex items-center gap-1 text-[#D9C3A3]">
+          <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} />
+          <span>مفعّلة بالمتجر</span>
+        </label>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+        <input className={inputCls} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="عنوان الباقة" />
+        <input className={inputCls} value={subtitle} onChange={(e) => setSubtitle(e.target.value)} placeholder="وصف فرعي" />
+        <input
+          type="number"
+          step="0.25"
+          min={0}
+          className={`${inputCls} font-mono-nums`}
+          value={priceJod}
+          onChange={(e) => setPriceJod(e.target.value)}
+          placeholder="السعر بالدينار (د.أ)"
+        />
+        <input
+          type="number"
+          min={0}
+          className={`${inputCls} font-mono-nums`}
+          value={priceCoins}
+          onChange={(e) => setPriceCoins(e.target.value)}
+          placeholder="السعر بالعملات"
+        />
+        <input
+          type="number"
+          min={0}
+          className={`${inputCls} font-mono-nums`}
+          value={coinsReward}
+          onChange={(e) => setCoinsReward(e.target.value)}
+          placeholder="عملات الهدية (1500)"
+        />
+        <input
+          type="number"
+          min={0}
+          className={`${inputCls} font-mono-nums`}
+          value={covers}
+          onChange={(e) => setCovers(e.target.value)}
+          placeholder="أغلفة تعديل الملف"
+        />
+        <input
+          type="number"
+          min={1}
+          className={`${inputCls} font-mono-nums`}
+          value={maxPurchases}
+          onChange={(e) => setMaxPurchases(e.target.value)}
+          placeholder="الحد الأقصى للمشتركين (10)"
+        />
+        <select className={inputCls} value={entryPackKey} onChange={(e) => setEntryPackKey(e.target.value)}>
+          <option value="">صندوق رسائل الترحيب المضمّن</option>
+          {entryPacks.map((ep) => (
+            <option key={ep.pack_key} value={ep.pack_key}>
+              {ep.name}
+            </option>
+          ))}
+        </select>
+        <select className={inputCls} value={chatFrameKey} onChange={(e) => setChatFrameKey(e.target.value)}>
+          <option value="">إطار الرسائل المضمّن</option>
+          {chatFrames.map((cf) => (
+            <option key={cf.frame_key} value={cf.frame_key}>
+              {cf.name}
+            </option>
+          ))}
+        </select>
+        <input
+          className={`${inputCls} sm:col-span-3`}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="الوصف التفصيلي"
+        />
+      </div>
+
+      <div className="flex flex-wrap gap-1.5">
+        {CHAT_PERKS_CATALOG.map((pk) => {
+          const sel = perks.includes(pk.key);
+          return (
+            <label
+              key={pk.key}
+              className={`px-2 py-1 rounded-md text-[10px] border cursor-pointer inline-flex items-center gap-1 ${
+                sel ? 'bg-amber-500/20 border-amber-500 text-[#F5EFE6]' : 'bg-[#0B0907] border-white/10 text-[#D9C3A3]'
+              }`}
+            >
+              <input
+                type="checkbox"
+                className="hidden"
+                checked={sel}
+                onChange={() => setPerks(sel ? perks.filter((k) => k !== pk.key) : [...perks, pk.key])}
+              />
+              <span>{pk.icon}</span>
+              <span>{pk.name}</span>
+            </label>
+          );
+        })}
+      </div>
+
+      <div className="flex justify-end">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() =>
+            onSave({
+              title: title.trim(),
+              subtitle: subtitle.trim(),
+              description: description.trim(),
+              price_jod: Math.max(0, Number(priceJod) || 0),
+              price_coins: Math.max(0, Number(priceCoins) || 0),
+              coins_reward: Math.max(0, Number(coinsReward) || 0),
+              free_cover_grant: Math.max(0, Number(covers) || 0),
+              max_purchases: Math.max(1, Number(maxPurchases) || 10),
+              included_entry_pack_key: entryPackKey,
+              included_chat_frame_key: chatFrameKey,
+              chat_perks: perks,
+              is_active: isActive,
+            })
+          }
+          className="px-4 py-2 rounded-xl bg-amber-500 text-[#0B0907] text-xs font-extrabold flex items-center gap-1.5"
+        >
+          <Save className="w-3.5 h-3.5" />
+          <span>حفظ باقة أول {maxPurchases} مشتركين</span>
         </button>
       </div>
     </div>

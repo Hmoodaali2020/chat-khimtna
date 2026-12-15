@@ -3,8 +3,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import multer from 'multer';
+import Database from 'better-sqlite3';
 import { Router } from 'express';
-import { dataDir, db, mediaUploadsDir } from '../db.ts';
+import { dataDir, db, dbPath, mediaUploadsDir } from '../db.ts';
 import {
   type AuthedRequest,
   getModeratorDurationLimits,
@@ -18,6 +19,8 @@ import { addXpAndCheckLevel, createNotification, evaluateBadges } from '../engin
 import { broadcastAll, broadcastRoom, emitRoomSystemMessage, getOnlineUserIds, getRoomOnlineCount, getUserActiveRoomIds, sendToUser } from '../ws.ts';
 import { DEFAULT_HOME_CONTENT, getHomeContentConfig } from './authAndUsers.ts';
 import { isValidSiteThemePair, resolveSiteTheme } from '../../src/constants/siteThemes.ts';
+import { fulfillFirstTenPackageForUser, fulfillJodCoinPackageForUser } from '../storeBundles.ts';
+import { parsePerksJson } from '../../src/constants/chatPerks.ts';
 
 const router = Router();
 
@@ -35,6 +38,11 @@ const cmsMediaUpload = multer({
     const ok = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.mimetype);
     cb(null, ok);
   },
+});
+
+const dbRestoreUpload = multer({
+  dest: os.tmpdir(),
+  limits: { fileSize: 150 * 1024 * 1024 },
 });
 
 router.use(requireAuth);
@@ -1447,6 +1455,25 @@ router.patch('/settings', requireSiteOwner, (req, res) => {
         stmt.run(k, String(Math.max(50, Math.round(Number(v) || 1500))));
       } else if (k === 'room_background_opacity') {
         stmt.run(k, String(Math.max(10, Math.min(75, Math.round(Number(v) || 28)))));
+      } else if (k === 'public_chat_bg_opacity' || k === 'private_chat_bg_opacity') {
+        stmt.run(k, String(Math.max(0, Math.min(65, Math.round(Number(v) ?? 16)))));
+      } else if (k === 'public_chat_bg_color' || k === 'private_chat_bg_color') {
+        const cleanHex = String(v || '#FFFFFF').trim();
+        if (/^#[0-9A-Fa-f]{6}$/.test(cleanHex)) {
+          stmt.run(k, cleanHex.toUpperCase());
+        }
+      } else if (k === 'public_chat_bg_image' || k === 'private_chat_bg_image') {
+        const cleanImg = String(v || '').trim();
+        if (!cleanImg) {
+          stmt.run(k, '');
+        } else if (
+          cleanImg.startsWith('/images/') ||
+          cleanImg.startsWith('/src/assets/') ||
+          cleanImg.startsWith('/uploads/') ||
+          sanitizeSafeUrl(cleanImg, true)
+        ) {
+          stmt.run(k, cleanImg.slice(0, 500));
+        }
       } else if (k === 'public_site_url') {
         const rawUrl = String(v || '').trim();
         if (!rawUrl) {
@@ -1533,6 +1560,95 @@ router.get('/database/backup', requireSiteOwner, async (_req, res) => {
   }
 });
 
+// Direct SQLite database restore upload (Owner-only) — bypasses SSH/CLI requirement on Railway/cloud hosts
+router.post('/database/restore', requireSiteOwner, dbRestoreUpload.single('database'), async (req, res) => {
+  const uploadedPath = req.file?.path;
+  if (!uploadedPath || !fs.existsSync(uploadedPath)) {
+    res.status(400).json({ error: 'يرجى اختيار ملف قاعدة بيانات بصيغة .db أولاً.' });
+    return;
+  }
+
+  let probe: Database.Database | null = null;
+  try {
+    const fd = fs.openSync(uploadedPath, 'r');
+    const header = Buffer.alloc(16);
+    fs.readSync(fd, header, 0, 16, 0);
+    fs.closeSync(fd);
+    if (header.toString('utf8') !== 'SQLite format 3\0') {
+      res.status(400).json({ error: 'الملف المرفوع ليس قاعدة بيانات SQLite صالحة (.db).' });
+      return;
+    }
+
+    probe = new Database(uploadedPath, { readonly: true });
+    const checkRow = probe.prepare(`PRAGMA quick_check`).get() as Record<string, string> | undefined;
+    const checkVal = checkRow ? Object.values(checkRow)[0] : '';
+    if (checkVal !== 'ok') {
+      res.status(400).json({ error: 'ملف قاعدة البيانات تالف أو غير مكتمل.' });
+      return;
+    }
+    const usersTable = probe
+      .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'Users'`)
+      .get() as { name: string } | undefined;
+    if (!usersTable) {
+      res.status(400).json({ error: 'هذا الملف لا يحتوي على جداول منصة خيمتنا.' });
+      return;
+    }
+    probe.close();
+    probe = null;
+
+    // Save an emergency pre-restore backup alongside the database before replacing
+    const preBakPath = `${dbPath}.pre-restore.bak`;
+    try {
+      await db.backup(preBakPath);
+    } catch {
+      // ignore backup failure if disk tight
+    }
+
+    try {
+      db.close();
+    } catch {
+      // ignore close error
+    }
+
+    for (const suffix of ['-wal', '-shm', '-journal']) {
+      const sidecar = `${dbPath}${suffix}`;
+      if (fs.existsSync(sidecar)) {
+        try {
+          fs.unlinkSync(sidecar);
+        } catch {
+          // ignore sidecar removal error
+        }
+      }
+    }
+
+    fs.copyFileSync(uploadedPath, dbPath);
+
+    res.json({
+      ok: true,
+      message: 'تم رفع واستعادة قاعدة البيانات بنجاح! سيعيد الخادم التشغيل تلقائياً خلال ثوانٍ لتفعيل جميع البيانات.',
+    });
+
+    // Trigger clean restart so container orchestrator (Railway/Docker) boots onto the restored DB
+    setTimeout(() => {
+      process.exit(0);
+    }, 700);
+  } catch (err) {
+    console.error('Database restore error:', err);
+    res.status(500).json({ error: 'تعذر استبدال قاعدة البيانات. تأكد من سلامة الملف المرفوع.' });
+  } finally {
+    try {
+      if (probe) probe.close();
+    } catch {
+      // ignore
+    }
+    try {
+      if (fs.existsSync(uploadedPath)) fs.unlinkSync(uploadedPath);
+    } catch {
+      // ignore
+    }
+  }
+});
+
 router.get('/database/info', requireSiteOwner, (_req, res) => {
   const tables = db
     .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name ASC`)
@@ -1602,6 +1718,14 @@ router.put('/home-content', requireSiteOwner, (req: AuthedRequest, res) => {
 router.post('/home-content/upload', requireSiteOwner, cmsMediaUpload.single('file'), (req, res) => {
   if (!req.file) {
     res.status(400).json({ error: 'يرجى رفع صورة صالحة (JPG, PNG, WEBP, GIF)' });
+    return;
+  }
+  res.json({ url: `/uploads/media/${req.file.filename}` });
+});
+
+router.post('/chat-backgrounds/upload', requireSiteOwner, cmsMediaUpload.single('file'), (req, res) => {
+  if (!req.file) {
+    res.status(400).json({ error: 'يرجى رفع صورة صالحة لخلفية صندوق الرسائل (JPG, PNG, WEBP, GIF)' });
     return;
   }
   res.json({ url: `/uploads/media/${req.file.filename}` });
@@ -1916,6 +2040,28 @@ router.get('/store/catalog', (req: AuthedRequest, res) => {
   const specialIds = db
     .prepare(`SELECT * FROM SpecialIds ORDER BY is_sold ASC, is_featured_offer DESC, code_id ASC`)
     .all();
+  const jodPackages = (
+    db.prepare(`SELECT * FROM JodCoinPackages ORDER BY sort_order ASC, price_jod ASC, id ASC`).all() as Array<
+      Record<string, unknown>
+    >
+  ).map((r) => ({ ...r, chat_perks: parsePerksJson(String(r.chat_perks_json || '[]')) }));
+  const firstTenPackages = (
+    db.prepare(`SELECT * FROM FirstTenPackages ORDER BY id ASC`).all() as Array<Record<string, unknown>>
+  ).map((r) => ({
+    ...r,
+    chat_perks: parsePerksJson(String(r.chat_perks_json || '[]')),
+    remaining_slots: Math.max(0, Number(r.max_purchases || 10) - Number(r.purchases_count || 0)),
+  }));
+  const jodOrders = db
+    .prepare(
+      `SELECT o.*, u.username, COALESCE(u.public_id, u.id) as public_id, p.display_name
+       FROM JodPurchaseOrders o
+       INNER JOIN Users u ON u.id = o.user_id
+       LEFT JOIN Profiles p ON p.user_id = o.user_id
+       ORDER BY CASE WHEN o.status = 'pending' THEN 0 ELSE 1 END, o.created_at DESC
+       LIMIT 100`
+    )
+    .all();
 
   res.json({
     gifts,
@@ -1928,6 +2074,9 @@ router.get('/store/catalog', (req: AuthedRequest, res) => {
     offers,
     phrasePacks,
     specialIds,
+    jodPackages,
+    firstTenPackages,
+    jodOrders,
   });
 });
 
@@ -2344,6 +2493,243 @@ router.patch('/phrase-packs/:id', (req: AuthedRequest, res) => {
     typeof badge_color === 'string' && badge_color.trim() ? badge_color.trim().slice(0, 20) : null,
     typeof icon === 'string' && icon.trim() ? icon.trim().slice(0, 12) : null,
     Number(req.params.id)
+  );
+  res.json({ ok: true });
+});
+
+// ======================== JOD PACKAGES, FIRST-10 & ORDERS MANAGEMENT ========================
+router.post('/jod-packages', (req: AuthedRequest, res) => {
+  if (!canManageStore(req)) {
+    res.status(403).json({ error: 'ليست لديك صلاحية إدارة باقات الدينار الأردني' });
+    return;
+  }
+  const { title, subtitle, description, tag, coins_amount, bonus_coins, price_jod, chat_perks, accent_color } =
+    req.body as Record<string, unknown>;
+  if (typeof title !== 'string' || !title.trim()) {
+    res.status(400).json({ error: 'عنوان الباقة مطلوب' });
+    return;
+  }
+  const coins = Math.max(10, Math.floor(Number(coins_amount) || 500));
+  const bonus = Math.max(0, Math.floor(Number(bonus_coins) || 0));
+  const priceJod = Math.max(0.5, Math.round((Number(price_jod) || 3) * 100) / 100);
+  const perksArr = Array.isArray(chat_perks)
+    ? chat_perks.filter((x): x is string => typeof x === 'string' && Boolean(x.trim()))
+    : [];
+  const nextOrder =
+    Number((db.prepare(`SELECT COALESCE(MAX(sort_order), 0) as m FROM JodCoinPackages`).get() as { m: number }).m) + 1;
+
+  const info = db
+    .prepare(
+      `INSERT INTO JodCoinPackages (
+        package_key, title, subtitle, description, tag, coins_amount, bonus_coins,
+        price_jod, chat_perks_json, accent_color, sort_order, is_active
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
+    )
+    .run(
+      `jod_${Date.now().toString(36)}`,
+      title.trim().slice(0, 80),
+      typeof subtitle === 'string' ? subtitle.trim().slice(0, 120) : '',
+      typeof description === 'string' ? description.trim().slice(0, 300) : '',
+      typeof tag === 'string' && tag.trim() ? tag.trim().slice(0, 40) : 'باقة عملات',
+      coins,
+      bonus,
+      priceJod,
+      JSON.stringify(perksArr),
+      typeof accent_color === 'string' && accent_color.trim() ? accent_color.trim().slice(0, 20) : '#D4AF37',
+      nextOrder
+    );
+  res.status(201).json({ id: Number(info.lastInsertRowid) });
+});
+
+router.patch('/jod-packages/:id', (req: AuthedRequest, res) => {
+  if (!canManageStore(req)) {
+    res.status(403).json({ error: 'ليست لديك صلاحية تعديل باقات الدينار الأردني' });
+    return;
+  }
+  const { title, subtitle, description, tag, coins_amount, bonus_coins, price_jod, chat_perks, accent_color, is_active } =
+    req.body as Record<string, unknown>;
+  const perksJson = Array.isArray(chat_perks)
+    ? JSON.stringify(chat_perks.filter((x): x is string => typeof x === 'string' && Boolean(x.trim())))
+    : null;
+  db.prepare(
+    `UPDATE JodCoinPackages
+     SET title = COALESCE(?, title),
+         subtitle = COALESCE(?, subtitle),
+         description = COALESCE(?, description),
+         tag = COALESCE(?, tag),
+         coins_amount = COALESCE(?, coins_amount),
+         bonus_coins = COALESCE(?, bonus_coins),
+         price_jod = COALESCE(?, price_jod),
+         chat_perks_json = COALESCE(?, chat_perks_json),
+         accent_color = COALESCE(?, accent_color),
+         is_active = COALESCE(?, is_active)
+     WHERE id = ?`
+  ).run(
+    typeof title === 'string' && title.trim() ? title.trim().slice(0, 80) : null,
+    typeof subtitle === 'string' ? subtitle.trim().slice(0, 120) : null,
+    typeof description === 'string' ? description.trim().slice(0, 300) : null,
+    typeof tag === 'string' ? tag.trim().slice(0, 40) : null,
+    typeof coins_amount === 'number' && coins_amount >= 1 ? Math.floor(coins_amount) : null,
+    typeof bonus_coins === 'number' && bonus_coins >= 0 ? Math.floor(bonus_coins) : null,
+    typeof price_jod === 'number' && price_jod >= 0.25 ? Math.round(price_jod * 100) / 100 : null,
+    perksJson,
+    typeof accent_color === 'string' && accent_color.trim() ? accent_color.trim().slice(0, 20) : null,
+    typeof is_active === 'boolean' ? (is_active ? 1 : 0) : null,
+    Number(req.params.id)
+  );
+  res.json({ ok: true });
+});
+
+router.delete('/jod-packages/:id', (req: AuthedRequest, res) => {
+  if (!canManageStore(req)) {
+    res.status(403).json({ error: 'ليست لديك صلاحية حذف باقات الدينار' });
+    return;
+  }
+  db.prepare(`DELETE FROM JodCoinPackages WHERE id = ?`).run(Number(req.params.id));
+  res.json({ ok: true });
+});
+
+router.patch('/first-ten-packages/:id', (req: AuthedRequest, res) => {
+  if (!canManageStore(req)) {
+    res.status(403).json({ error: 'ليست لديك صلاحية تعديل باقة أول 10 مشتركين' });
+    return;
+  }
+  const {
+    title,
+    subtitle,
+    description,
+    price_jod,
+    price_coins,
+    coins_reward,
+    free_cover_grant,
+    included_entry_pack_key,
+    included_chat_frame_key,
+    max_purchases,
+    chat_perks,
+    is_active,
+  } = req.body as Record<string, unknown>;
+  const perksJson = Array.isArray(chat_perks)
+    ? JSON.stringify(chat_perks.filter((x): x is string => typeof x === 'string' && Boolean(x.trim())))
+    : null;
+  db.prepare(
+    `UPDATE FirstTenPackages
+     SET title = COALESCE(?, title),
+         subtitle = COALESCE(?, subtitle),
+         description = COALESCE(?, description),
+         price_jod = COALESCE(?, price_jod),
+         price_coins = COALESCE(?, price_coins),
+         coins_reward = COALESCE(?, coins_reward),
+         free_cover_grant = COALESCE(?, free_cover_grant),
+         included_entry_pack_key = COALESCE(?, included_entry_pack_key),
+         included_chat_frame_key = COALESCE(?, included_chat_frame_key),
+         max_purchases = COALESCE(?, max_purchases),
+         chat_perks_json = COALESCE(?, chat_perks_json),
+         is_active = COALESCE(?, is_active)
+     WHERE id = ?`
+  ).run(
+    typeof title === 'string' && title.trim() ? title.trim().slice(0, 90) : null,
+    typeof subtitle === 'string' ? subtitle.trim().slice(0, 140) : null,
+    typeof description === 'string' ? description.trim().slice(0, 400) : null,
+    typeof price_jod === 'number' && price_jod >= 0 ? Math.round(price_jod * 100) / 100 : null,
+    typeof price_coins === 'number' && price_coins >= 0 ? Math.floor(price_coins) : null,
+    typeof coins_reward === 'number' && coins_reward >= 0 ? Math.floor(coins_reward) : null,
+    typeof free_cover_grant === 'number' && free_cover_grant >= 0 ? Math.floor(free_cover_grant) : null,
+    typeof included_entry_pack_key === 'string' && included_entry_pack_key.trim() ? included_entry_pack_key.trim() : null,
+    typeof included_chat_frame_key === 'string' && included_chat_frame_key.trim() ? included_chat_frame_key.trim() : null,
+    typeof max_purchases === 'number' && max_purchases >= 1 ? Math.floor(max_purchases) : null,
+    perksJson,
+    typeof is_active === 'boolean' ? (is_active ? 1 : 0) : null,
+    Number(req.params.id)
+  );
+  res.json({ ok: true });
+});
+
+router.post('/jod-orders/:id/approve', (req: AuthedRequest, res) => {
+  if (!canManageStore(req)) {
+    res.status(403).json({ error: 'ليست لديك صلاحية اعتماد طلبات الشحن' });
+    return;
+  }
+  const orderId = Number(req.params.id);
+  const { admin_note } = req.body as { admin_note?: string };
+
+  try {
+    const result = db.transaction(() => {
+      const order = db.prepare(`SELECT * FROM JodPurchaseOrders WHERE id = ?`).get(orderId) as
+        | {
+            id: number;
+            user_id: number;
+            order_type: 'jod_coin' | 'first_ten';
+            ref_id: number;
+            title: string;
+            status: string;
+          }
+        | undefined;
+      if (!order) throw new Error('الطلب غير موجود');
+      if (order.status !== 'pending') throw new Error('تمت معالجة هذا الطلب مسبقاً');
+
+      let fulfillment: unknown = null;
+      if (order.order_type === 'first_ten') {
+        fulfillment = fulfillFirstTenPackageForUser({
+          packageId: order.ref_id,
+          userId: order.user_id,
+          orderId: order.id,
+          chargeCoins: false,
+        });
+      } else {
+        fulfillment = fulfillJodCoinPackageForUser({
+          packageId: order.ref_id,
+          userId: order.user_id,
+          orderId: order.id,
+        });
+      }
+
+      db.prepare(
+        `UPDATE JodPurchaseOrders
+         SET status = 'approved', admin_note = ?, reviewed_by = ?, reviewed_at = ?
+         WHERE id = ? AND status = 'pending'`
+      ).run(typeof admin_note === 'string' ? admin_note.trim().slice(0, 240) : '', req.authUser!.id, Date.now(), order.id);
+
+      return { order, fulfillment };
+    })();
+
+    sendToUser(result.order.user_id, 'store:order_approved', {
+      orderId,
+      title: result.order.title,
+    });
+    res.json({ ok: true, fulfillment: result.fulfillment });
+  } catch (err) {
+    res.status(400).json({ error: (err as Error).message });
+  }
+});
+
+router.post('/jod-orders/:id/reject', (req: AuthedRequest, res) => {
+  if (!canManageStore(req)) {
+    res.status(403).json({ error: 'ليست لديك صلاحية رفض طلبات الشحن' });
+    return;
+  }
+  const orderId = Number(req.params.id);
+  const { admin_note } = req.body as { admin_note?: string };
+  const order = db.prepare(`SELECT * FROM JodPurchaseOrders WHERE id = ?`).get(orderId) as
+    | { id: number; user_id: number; title: string; status: string }
+    | undefined;
+  if (!order) {
+    res.status(404).json({ error: 'الطلب غير موجود' });
+    return;
+  }
+  if (order.status !== 'pending') {
+    res.status(400).json({ error: 'تمت معالجة هذا الطلب مسبقاً' });
+    return;
+  }
+  const note = typeof admin_note === 'string' && admin_note.trim() ? admin_note.trim().slice(0, 240) : 'تعذر تأكيد الحوالة';
+  db.prepare(
+    `UPDATE JodPurchaseOrders SET status = 'rejected', admin_note = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?`
+  ).run(note, req.authUser!.id, Date.now(), orderId);
+  createNotification(
+    order.user_id,
+    'store',
+    `❌ لم يتم اعتماد طلب "${order.title}"`,
+    note,
+    'store'
   );
   res.json({ ok: true });
 });
