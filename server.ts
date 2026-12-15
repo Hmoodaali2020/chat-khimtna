@@ -45,11 +45,12 @@ async function bootstrap() {
     next();
   });
 
-  // Serve public assets (/images/*, /avatars/*) with browser caching in both dev and production
+  // Serve public assets (/images/*, /avatars/*, PWA icons) with browser caching in both dev and production
   const publicDir = path.resolve(process.cwd(), 'public');
   if (fs.existsSync(publicDir)) {
     app.use('/images', express.static(path.resolve(publicDir, 'images'), { maxAge: '7d', etag: true }));
     app.use('/avatars', express.static(path.resolve(publicDir, 'avatars'), { maxAge: '7d', etag: true }));
+    app.use(express.static(publicDir, { maxAge: '7d', etag: true, index: false }));
   }
 
   // Safely serve uploaded media & audio with cache headers
